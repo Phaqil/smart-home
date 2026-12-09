@@ -246,18 +246,19 @@ pytest
 
 ## GitHub
 
-Репозиторий должен быть публичным. Когда GitHub будет готов:
+Проект опубликован: **https://github.com/Phaqil/smart-home** — публичный
+репозиторий, ветка `main`. Ссылку можно отправлять преподавателю.
+
+Если репозиторий нужно поднять с нуля на другой машине:
 
 ```bash
-git init
+git init -b main
 git add .
 git commit -m "Первый вариант проекта умного дома"
-git branch -M main
-git remote add origin https://github.com/ВАШ_ЛОГИН/smart-home.git
+git remote add origin https://github.com/Phaqil/smart-home.git
 git push -u origin main
 ```
 
-Перед этим нужно создать на GitHub пустой репозиторий `smart-home`.
 Файл `data/state.json` специально добавлен в `.gitignore`: это состояние
 запущенного проекта, а не исходники.
 
