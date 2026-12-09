@@ -247,7 +247,7 @@ pytest
 ## GitHub
 
 Проект опубликован: **https://github.com/Phaqil/smart-home** — публичный
-репозиторий, ветка `main`. Ссылку можно отправлять преподавателю.
+репозиторий, ветка `main`.
 
 Статус тестов: ![tests](https://github.com/Phaqil/smart-home/actions/workflows/tests.yml/badge.svg)
 
