@@ -1,0 +1,282 @@
+# Умный дом
+
+Учебный проект по теме «Интернет вещей». Делаю умный дом на Python: есть API,
+устройства, датчики и сценарии. Реального Raspberry Pi пока нет, поэтому всё
+работает в mock-режиме: команды и состояние настоящие, а вместо GPIO —
+программная имитация. Позже mock-слой можно заменить на железо, не меняя API.
+
+Проект специально без сложной архитектуры: FastAPI, JSON-файлы и обычный
+JavaScript. Главное — чтобы можно было запустить, подёргать `curl` и показать
+историю разработки в git.
+
+![Веб-страница проекта](docs/screenshot.png)
+
+## Что умеет
+
+- показывает список устройств;
+- включает, выключает и переключает лампы и розетки;
+- меняет яркость диммера;
+- показывает датчики температуры, влажности, освещённости и движения;
+- обновляет показания датчиков в mock-режиме;
+- запускает сценарии: «Вечер», «Ночь», «Ушёл из дома», «Утро»;
+- пишет журнал последних действий;
+- отдаёт всё через REST API;
+- имеет простую веб-страницу для демонстрации.
+
+## Структура
+
+```text
+smart-home/
+├── app/
+│   ├── main.py          # FastAPI и маршруты
+│   ├── models.py        # модели запросов и ответов
+│   ├── devices.py       # логика команд для устройств
+│   ├── storage.py       # чтение конфигов и сохранение состояния
+│   └── static/          # простая веб-страница
+├── data/
+│   ├── devices.json     # список устройств
+│   ├── scenarios.json   # сценарии
+│   └── state.json       # создаётся автоматически, в git не попадает
+├── tests/
+│   └── test_api.py
+├── docs/
+│   └── screenshot.png
+├── requirements.txt
+├── run.py
+└── README.md
+```
+
+## Запуск
+
+Нужен Python 3.10 или новее.
+
+### Windows
+
+```powershell
+cd "Современная технология Интернет вещей\smart-home"
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python run.py
+```
+
+### Linux / macOS
+
+```bash
+cd smart-home
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python run.py
+```
+
+После запуска:
+
+- веб-страница: <http://127.0.0.1:8000/>
+- документация API: <http://127.0.0.1:8000/docs>
+
+Остановить сервер — `Ctrl+C`.
+
+## API
+
+Все примеры ниже рассчитаны на запущенный сервер.
+
+### Проверка
+
+```bash
+curl http://127.0.0.1:8000/api/health
+```
+
+```json
+{"status": "ok"}
+```
+
+### Устройства
+
+```bash
+curl http://127.0.0.1:8000/api/devices
+curl http://127.0.0.1:8000/api/devices/living_room_lamp
+```
+
+### Команды
+
+Linux/macOS:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/devices/living_room_lamp/commands \
+  -H "Content-Type: application/json" \
+  -d '{"command":"on"}'
+```
+
+Windows PowerShell: у `curl.exe` в PowerShell бывают проблемы с кавычками
+внутри JSON, поэтому проще использовать `Invoke-RestMethod`:
+
+```powershell
+$body = @{ command = "on" } | ConvertTo-Json
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/api/devices/living_room_lamp/commands" `
+  -ContentType "application/json" `
+  -Body $body
+```
+
+Доступные команды:
+
+| Команда | Что делает | Пример `value` |
+|---|---|---|
+| `on` | включить | — |
+| `off` | выключить | — |
+| `toggle` | переключить | — |
+| `set` | задать яркость диммера | `25` |
+
+Для `set` в PowerShell:
+
+```powershell
+$body = @{ command = "set"; value = 25 } | ConvertTo-Json
+Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:8000/api/devices/bedroom_lamp/commands" `
+  -ContentType "application/json" `
+  -Body $body
+```
+
+### Датчики
+
+```bash
+curl http://127.0.0.1:8000/api/sensors
+```
+
+Обновить mock-показания:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/simulate
+```
+
+В PowerShell:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/simulate"
+```
+
+### Сценарии
+
+```bash
+curl http://127.0.0.1:8000/api/scenarios
+curl -X POST http://127.0.0.1:8000/api/scenarios/evening/run
+```
+
+В PowerShell:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/scenarios/evening/run"
+```
+
+### Журнал
+
+```bash
+curl "http://127.0.0.1:8000/api/events?limit=10"
+```
+
+## Как добавить устройство
+
+Открыть `data/devices.json` и добавить объект в массив `devices`:
+
+```json
+{
+  "id": "garage_lamp",
+  "name": "Лампа в гараже",
+  "type": "switch",
+  "room": "Гараж",
+  "capabilities": ["switch"],
+  "state": {
+    "on": false
+  }
+}
+```
+
+Поддерживаемые типы:
+
+- `switch` — обычный выключатель, команды `on`, `off`, `toggle`;
+- `dimmer` — лампа с яркостью, команды `on`, `off`, `toggle`, `set`;
+- `sensor` — датчик со значением, например температура или влажность;
+- `motion` — датчик движения.
+
+После изменения `devices.json` сервер нужно перезапустить. Если менялись
+начальные состояния, можно удалить `data/state.json`: он создастся заново.
+
+## Как добавить сценарий
+
+Открыть `data/scenarios.json` и добавить сценарий:
+
+```json
+{
+  "id": "guest",
+  "name": "Гости",
+  "description": "Включить свет в прихожей и гостиной",
+  "actions": [
+    {"device_id": "hall_lamp", "command": "on"},
+    {"device_id": "living_room_lamp", "command": "on"}
+  ]
+}
+```
+
+Сценарий — это просто список команд для устройств. Если устройство не найдено,
+сценарий продолжит выполнение, а в ответе будет ошибка по этому шагу.
+
+## Mock-режим и Raspberry Pi
+
+Сейчас устройства не подключены к GPIO. Команды меняют состояние в
+`data/state.json`, а датчики обновляются случайными значениями через
+`POST /api/simulate`.
+
+Когда появится Raspberry Pi, можно будет:
+
+1. добавить работу с GPIO в `app/devices.py`;
+2. оставить те же самые команды `on`, `off`, `toggle`, `set`;
+3. не менять API и веб-страницу.
+
+То есть текущий проект — это заготовка: интерфейс уже есть, останется
+подставить реальное железо.
+
+## Тесты
+
+```bash
+pytest
+```
+
+Тесты проверяют API, команды, сценарии, датчики и сохранение состояния.
+
+## GitHub
+
+Репозиторий должен быть публичным. Когда GitHub будет готов:
+
+```bash
+git init
+git add .
+git commit -m "Первый вариант проекта умного дома"
+git branch -M main
+git remote add origin https://github.com/ВАШ_ЛОГИН/smart-home.git
+git push -u origin main
+```
+
+Перед этим нужно создать на GitHub пустой репозиторий `smart-home`.
+Файл `data/state.json` специально добавлен в `.gitignore`: это состояние
+запущенного проекта, а не исходники.
+
+## Ограничения
+
+- нет авторизации;
+- состояние хранится в JSON, а не в базе данных;
+- журнал событий хранится в памяти и очищается при перезапуске;
+- датчики имитируются, реального GPIO нет;
+- нет MQTT и фонового опроса железа;
+- сервер рассчитан на один процесс.
+
+Для учебного проекта этого достаточно. Если понадобится, можно постепенно
+добавить базу данных, авторизацию, MQTT и настоящее железо.
+
+## Что дальше
+
+- подключить Raspberry Pi и реальные датчики;
+- сделать управление через MQTT;
+- добавить авторизацию;
+- написать Android-приложение к этому API;
+- сделать нормальные графики температуры и влажности.

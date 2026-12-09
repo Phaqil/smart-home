@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Умный дом</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Умный дом</h1>
+      <p class="muted">Учебный проект: API и mock-устройства</p>
+    </div>
+    <div id="status" class="status">Загрузка...</div>
+  </header>
+
+  <main>
+    <section>
+      <div class="section-head">
+        <h2>Устройства</h2>
+        <button id="refresh" class="btn ghost" type="button">Обновить</button>
+      </div>
+      <div id="devices" class="grid"></div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>Сценарии</h2>
+      </div>
+      <div id="scenarios" class="scenarios"></div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>Датчики</h2>
+        <button id="simulate" class="btn" type="button">Обновить показания</button>
+      </div>
+      <div id="sensors" class="grid"></div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>Журнал</h2>
+      </div>
+      <ul id="events" class="events"></ul>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

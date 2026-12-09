@@ -1,0 +1,82 @@
+{
+  "scenarios": [
+    {
+      "id": "evening",
+      "name": "Вечер",
+      "description": "Включить свет в гостиной и прихожей, приглушить свет в спальне",
+      "actions": [
+        {
+          "device_id": "living_room_lamp",
+          "command": "on"
+        },
+        {
+          "device_id": "hall_lamp",
+          "command": "on"
+        },
+        {
+          "device_id": "bedroom_lamp",
+          "command": "set",
+          "value": 30
+        }
+      ]
+    },
+    {
+      "id": "night",
+      "name": "Ночь",
+      "description": "Выключить весь свет",
+      "actions": [
+        {
+          "device_id": "living_room_lamp",
+          "command": "off"
+        },
+        {
+          "device_id": "bedroom_lamp",
+          "command": "off"
+        },
+        {
+          "device_id": "hall_lamp",
+          "command": "off"
+        }
+      ]
+    },
+    {
+      "id": "away",
+      "name": "Ушёл из дома",
+      "description": "Выключить свет и розетку на кухне",
+      "actions": [
+        {
+          "device_id": "living_room_lamp",
+          "command": "off"
+        },
+        {
+          "device_id": "bedroom_lamp",
+          "command": "off"
+        },
+        {
+          "device_id": "hall_lamp",
+          "command": "off"
+        },
+        {
+          "device_id": "kitchen_socket",
+          "command": "off"
+        }
+      ]
+    },
+    {
+      "id": "morning",
+      "name": "Утро",
+      "description": "Включить свет в спальне и розетку на кухне",
+      "actions": [
+        {
+          "device_id": "bedroom_lamp",
+          "command": "set",
+          "value": 60
+        },
+        {
+          "device_id": "kitchen_socket",
+          "command": "on"
+        }
+      ]
+    }
+  ]
+}

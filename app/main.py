@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from .models import (
+    CommandRequest,
+    CommandResult,
+    Device,
+    Event,
+    Scenario,
+    ScenarioResult,
+    SimulateResult,
+)
+from .storage import Storage
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def create_app(data_dir: Path | None = None) -> FastAPI:
+    app = FastAPI(
+        title="Умный дом",
+        version="0.1.0",
+        description="Учебный API умного дома. Устройства пока работают в mock-режиме.",
+    )
+
+    storage = Storage(data_dir or BASE_DIR / "data")
+    app.state.storage = storage
+
+    # Чтобы потом можно было спокойно дергать API с Android-приложения.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/api/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/api/devices", response_model=list[Device])
+    def list_devices() -> list[dict]:
+        return storage.list_devices()
+
+    @app.get("/api/devices/{device_id}", response_model=Device)
+    def get_device(device_id: str) -> dict:
+        device = storage.get_device(device_id)
+        if device is None:
+            raise HTTPException(status_code=404, detail="Устройство не найдено")
+        return device
+
+    @app.post("/api/devices/{device_id}/commands", response_model=CommandResult)
+    def send_command(device_id: str, request: CommandRequest) -> dict:
+        try:
+            device, message = storage.command(device_id, request.command, request.value)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Устройство не найдено")
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error))
+
+        return {"device": device, "message": message}
+
+    @app.get("/api/sensors", response_model=list[Device])
+    def list_sensors() -> list[dict]:
+        return storage.list_sensors()
+
+    @app.post("/api/simulate", response_model=SimulateResult)
+    def simulate_sensors() -> dict:
+        devices = storage.simulate_sensors()
+        return {"message": "Показания датчиков обновлены", "devices": devices}
+
+    @app.get("/api/scenarios", response_model=list[Scenario])
+    def list_scenarios() -> list[dict]:
+        return storage.list_scenarios()
+
+    @app.post("/api/scenarios/{scenario_id}/run", response_model=ScenarioResult)
+    def run_scenario(scenario_id: str) -> dict:
+        try:
+            return storage.run_scenario(scenario_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Сценарий не найден")
+
+    @app.get("/api/events", response_model=list[Event])
+    def list_events(limit: int = Query(default=20, ge=1, le=100)) -> list[dict]:
+        return storage.list_events(limit)
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html")
+
+    return app
+
+
+app = create_app()

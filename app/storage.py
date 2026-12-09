@@ -1,0 +1,208 @@
+from __future__ import annotations
+
+import copy
+import json
+import random
+import threading
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from .devices import apply_command
+
+
+class Storage:
+    """Простое хранилище на JSON-файлах.
+
+    devices.json и scenarios.json — это конфигурация, её руками правим.
+    state.json — текущее состояние, его проект создаёт сам.
+    """
+
+    def __init__(self, data_dir: Path):
+        self.data_dir = Path(data_dir)
+        self.devices_path = self.data_dir / "devices.json"
+        self.scenarios_path = self.data_dir / "scenarios.json"
+        self.state_path = self.data_dir / "state.json"
+
+        self._lock = threading.RLock()
+        self._events: list[dict[str, Any]] = []
+
+        self.devices = self._read_json(self.devices_path)["devices"]
+        self.scenarios = self._read_json(self.scenarios_path)["scenarios"]
+        self._load_state()
+
+    def _read_json(self, path: Path) -> dict[str, Any]:
+        if not path.exists():
+            raise FileNotFoundError(f"Нет файла {path}")
+
+        with path.open(encoding="utf-8") as file:
+            return json.load(file)
+
+    def _load_state(self) -> None:
+        if not self.state_path.exists():
+            self._save_state()
+            return
+
+        saved = self._read_json(self.state_path).get("devices", {})
+        for device in self.devices:
+            if device["id"] in saved:
+                device["state"] = saved[device["id"]]
+
+    def _save_state(self) -> None:
+        state = {"devices": {device["id"]: device["state"] for device in self.devices}}
+        tmp_path = self.state_path.with_suffix(".tmp")
+        tmp_path.write_text(
+            json.dumps(state, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        tmp_path.replace(self.state_path)
+
+    def _add_event(self, event_type: str, message: str) -> None:
+        self._events.append(
+            {
+                "time": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "type": event_type,
+                "message": message,
+            }
+        )
+        self._events = self._events[-100:]
+
+    def list_devices(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return copy.deepcopy(self.devices)
+
+    def get_device(self, device_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            device = self._find_device(device_id)
+            return copy.deepcopy(device) if device else None
+
+    def list_sensors(self) -> list[dict[str, Any]]:
+        with self._lock:
+            sensors = [
+                device
+                for device in self.devices
+                if device["type"] in ("sensor", "motion")
+            ]
+            return copy.deepcopy(sensors)
+
+    def list_scenarios(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return copy.deepcopy(self.scenarios)
+
+    def command(
+        self,
+        device_id: str,
+        command: str,
+        value: Any = None,
+    ) -> tuple[dict[str, Any], str]:
+        with self._lock:
+            device = self._find_device(device_id)
+            if device is None:
+                raise KeyError(device_id)
+
+            message = apply_command(device, command, value)
+            self._save_state()
+            self._add_event("command", f"{device['name']}: {command} — {message}")
+            return copy.deepcopy(device), message
+
+    def run_scenario(self, scenario_id: str) -> dict[str, Any]:
+        with self._lock:
+            scenario = self._find_scenario(scenario_id)
+            if scenario is None:
+                raise KeyError(scenario_id)
+
+            results: list[dict[str, Any]] = []
+            for action in scenario.get("actions", []):
+                device = self._find_device(action["device_id"])
+                if device is None:
+                    results.append(
+                        {
+                            "device_id": action["device_id"],
+                            "ok": False,
+                            "message": "Устройство не найдено",
+                        }
+                    )
+                    continue
+
+                try:
+                    message = apply_command(
+                        device,
+                        action["command"],
+                        action.get("value"),
+                    )
+                    results.append(
+                        {
+                            "device_id": device["id"],
+                            "device_name": device["name"],
+                            "ok": True,
+                            "message": message,
+                        }
+                    )
+                except ValueError as error:
+                    results.append(
+                        {
+                            "device_id": device["id"],
+                            "device_name": device["name"],
+                            "ok": False,
+                            "message": str(error),
+                        }
+                    )
+
+            self._save_state()
+            self._add_event("scenario", f"Сценарий «{scenario['name']}» выполнен")
+            return {
+                "scenario_id": scenario["id"],
+                "scenario_name": scenario["name"],
+                "results": results,
+            }
+
+    def simulate_sensors(self) -> list[dict[str, Any]]:
+        with self._lock:
+            updated: list[dict[str, Any]] = []
+
+            for device in self.devices:
+                if device["type"] == "sensor":
+                    self._simulate_sensor(device)
+                    updated.append(device)
+                elif device["type"] == "motion":
+                    motion = random.random() < 0.2
+                    device["state"]["motion"] = motion
+                    device["state"]["value"] = motion
+                    updated.append(device)
+
+            self._save_state()
+            self._add_event("sensors", "Значения датчиков обновлены")
+            return copy.deepcopy(updated)
+
+    def list_events(self, limit: int = 20) -> list[dict[str, Any]]:
+        with self._lock:
+            return copy.deepcopy(self._events[-limit:])
+
+    def _simulate_sensor(self, device: dict[str, Any]) -> None:
+        capabilities = device.get("capabilities") or ["value"]
+        metric = capabilities[0]
+        state = device["state"]
+        value = float(state.get("value", 0))
+
+        if metric == "temperature":
+            value = min(30.0, max(16.0, value + random.uniform(-0.4, 0.4)))
+        elif metric == "humidity":
+            value = min(80.0, max(25.0, value + random.uniform(-2.0, 2.0)))
+        elif metric == "light":
+            value = min(1000.0, max(0.0, value + random.uniform(-40.0, 40.0)))
+        else:
+            value = value + random.uniform(-1.0, 1.0)
+
+        state["value"] = round(value, 1)
+
+    def _find_device(self, device_id: str) -> dict[str, Any] | None:
+        for device in self.devices:
+            if device["id"] == device_id:
+                return device
+        return None
+
+    def _find_scenario(self, scenario_id: str) -> dict[str, Any] | None:
+        for scenario in self.scenarios:
+            if scenario["id"] == scenario_id:
+                return scenario
+        return None

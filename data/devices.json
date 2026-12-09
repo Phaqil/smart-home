@@ -1,0 +1,89 @@
+{
+  "devices": [
+    {
+      "id": "living_room_lamp",
+      "name": "Лампа в гостиной",
+      "type": "switch",
+      "room": "Гостиная",
+      "capabilities": ["switch"],
+      "state": {
+        "on": false
+      }
+    },
+    {
+      "id": "bedroom_lamp",
+      "name": "Лампа в спальне",
+      "type": "dimmer",
+      "room": "Спальня",
+      "capabilities": ["switch", "brightness"],
+      "state": {
+        "on": false,
+        "brightness": 40
+      }
+    },
+    {
+      "id": "kitchen_socket",
+      "name": "Розетка на кухне",
+      "type": "switch",
+      "room": "Кухня",
+      "capabilities": ["switch"],
+      "state": {
+        "on": false
+      }
+    },
+    {
+      "id": "hall_lamp",
+      "name": "Свет в прихожей",
+      "type": "switch",
+      "room": "Прихожая",
+      "capabilities": ["switch"],
+      "state": {
+        "on": false
+      }
+    },
+    {
+      "id": "temperature_living",
+      "name": "Температура в гостиной",
+      "type": "sensor",
+      "room": "Гостиная",
+      "capabilities": ["temperature"],
+      "state": {
+        "value": 22.4,
+        "unit": "°C"
+      }
+    },
+    {
+      "id": "humidity_living",
+      "name": "Влажность в гостиной",
+      "type": "sensor",
+      "room": "Гостиная",
+      "capabilities": ["humidity"],
+      "state": {
+        "value": 45.0,
+        "unit": "%"
+      }
+    },
+    {
+      "id": "light_living",
+      "name": "Освещённость в гостиной",
+      "type": "sensor",
+      "room": "Гостиная",
+      "capabilities": ["light"],
+      "state": {
+        "value": 320.0,
+        "unit": "lx"
+      }
+    },
+    {
+      "id": "motion_hall",
+      "name": "Движение в прихожей",
+      "type": "motion",
+      "room": "Прихожая",
+      "capabilities": ["motion"],
+      "state": {
+        "motion": false,
+        "value": false
+      }
+    }
+  ]
+}
