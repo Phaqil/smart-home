@@ -246,7 +246,7 @@ pytest
 
 ## GitHub
 
-Проект опубликован: **https://github.com/Phaqil/smart-home** — публичный
+Выложил проект: **https://github.com/Phaqil/smart-home** — публичный
 репозиторий, ветка `main`.
 
 ![tests](https://github.com/Phaqil/smart-home/actions/workflows/tests.yml/badge.svg)
