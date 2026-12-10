@@ -44,6 +44,10 @@ smart-home/
 │   ├── ПРОВЕРКА.md     # что и как я проверял
 │   ├── ЭМУЛЯТОР.md     # запуск в QEMU
 │   └── arm64-qemu.log  # лог прогона на ARM
+├── emulator/
+│   ├── start-smart-home.bat  # демо в QEMU в один клик
+│   ├── stop-smart-home.bat
+│   └── README.md
 ├── .github/
 │   └── workflows/
 │       └── tests.yml   # pytest + проверка запуска
@@ -252,6 +256,24 @@ pytest
 Тот же набор я прогнал в Raspberry Pi OS (arm64) под QEMU — тоже
 13 passed, сервер отвечает. Подробности — в
 [`docs/ЭМУЛЯТОР.md`](docs/ЭМУЛЯТОР.md).
+
+## Демо в эмуляторе в один клик
+
+В папке [`emulator/`](emulator/README.md) лежит запуск проекта внутри
+Raspberry Pi OS (arm64) под QEMU:
+
+1. установить QEMU (или положить портативную сборку в `emulator\qemu\`);
+2. дважды щёлкнуть `emulator\start-smart-home.bat`;
+3. дождаться, пока откроется <http://127.0.0.1:8080/>.
+
+Батник сам скачивает ядро и образ гостевой системы из Releases (около 66 МБ),
+запускает QEMU, ждёт ответа `/api/health` и открывает браузер. Остановка —
+`emulator\stop-smart-home.bat`. SD-карта на 3 ГБ не нужна: Python, пакеты и
+проект лежат в одном `app-initramfs.cpio.gz` и грузятся в память.
+
+Пути не зашиты: батник использует свой каталог (`%~dp0`) и ищет QEMU в
+`qemu\`, `PATH` и `Program Files`. Поэтому папку можно скопировать на другой
+компьютер и запускать там же.
 
 ## GitHub
 

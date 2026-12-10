@@ -8,3 +8,11 @@ env/
 .vscode/
 data/state.json
 *.log
+
+# образы для демо в QEMU: скачиваются из Releases, в git не нужны
+emulator/kernel8.img
+emulator/*.dtb
+emulator/*.cpio.gz
+emulator/*.img
+emulator/*.qcow2
+emulator/qemu/
