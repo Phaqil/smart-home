@@ -40,7 +40,13 @@ smart-home/
 ├── tests/
 │   └── test_api.py
 ├── docs/
-│   └── screenshot.png
+│   ├── screenshot.png
+│   ├── ПРОВЕРКА.md     # что и как я проверял
+│   ├── ЭМУЛЯТОР.md     # запуск в QEMU
+│   └── arm64-qemu.log  # лог прогона на ARM
+├── .github/
+│   └── workflows/
+│       └── tests.yml   # pytest + проверка запуска
 ├── requirements.txt
 ├── run.py
 └── README.md
@@ -243,6 +249,9 @@ pytest
 ```
 
 Тесты проверяют API, команды, сценарии, датчики и сохранение состояния.
+Тот же набор я прогнал в Raspberry Pi OS (arm64) под QEMU — тоже
+13 passed, сервер отвечает. Подробности — в
+[`docs/ЭМУЛЯТОР.md`](docs/ЭМУЛЯТОР.md).
 
 ## GitHub
 
