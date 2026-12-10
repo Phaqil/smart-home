@@ -249,9 +249,9 @@ pytest
 Проект опубликован: **https://github.com/Phaqil/smart-home** — публичный
 репозиторий, ветка `main`.
 
-Статус тестов: ![tests](https://github.com/Phaqil/smart-home/actions/workflows/tests.yml/badge.svg)
+![tests](https://github.com/Phaqil/smart-home/actions/workflows/tests.yml/badge.svg)
 
-Что и как проверялось — см. [`docs/ПРОВЕРКА.md`](docs/ПРОВЕРКА.md).
+Что и как я проверял — [`docs/ПРОВЕРКА.md`](docs/ПРОВЕРКА.md).
 
 Если репозиторий нужно поднять с нуля на другой машине:
 
