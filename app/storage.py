@@ -8,13 +8,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .devices import apply_command
+from .devices import DEVICE_TEMPLATES, apply_command, list_device_templates
 
 
 class Storage:
     """Простое хранилище на JSON-файлах.
 
-    devices.json и scenarios.json — это конфигурация, её руками правим.
+    devices.json — список устройств: его можно менять и через API, и руками.
+    scenarios.json — сценарии, его правим руками.
     state.json — текущее состояние, его проект создаёт сам.
     """
 
@@ -48,6 +49,15 @@ class Storage:
             if device["id"] in saved:
                 device["state"] = saved[device["id"]]
 
+    def _save_devices(self) -> None:
+        data = {"devices": self.devices}
+        tmp_path = self.devices_path.with_suffix(".tmp")
+        tmp_path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        tmp_path.replace(self.devices_path)
+
     def _save_state(self) -> None:
         state = {"devices": {device["id"]: device["state"] for device in self.devices}}
         tmp_path = self.state_path.with_suffix(".tmp")
@@ -70,6 +80,49 @@ class Storage:
     def list_devices(self) -> list[dict[str, Any]]:
         with self._lock:
             return copy.deepcopy(self.devices)
+
+    def list_device_templates(self) -> list[dict[str, Any]]:
+        return list_device_templates()
+
+    def create_device(self, template_id: str, name: str, room: str) -> dict[str, Any]:
+        with self._lock:
+            template = DEVICE_TEMPLATES.get(template_id)
+            if template is None:
+                available = ", ".join(DEVICE_TEMPLATES)
+                raise ValueError(
+                    f"Неизвестный шаблон устройства: {template_id}. Доступны: {available}"
+                )
+
+            device_id = self._next_device_id(template_id)
+            device = {
+                "id": device_id,
+                "name": name,
+                "type": template["type"],
+                "room": room,
+                "capabilities": list(template["capabilities"]),
+                "state": copy.deepcopy(template["state"]),
+            }
+            self.devices.append(device)
+            self._save_devices()
+            self._save_state()
+            self._add_event("device", f"Добавлено устройство «{name}» ({device_id})")
+            return copy.deepcopy(device)
+
+    def delete_device(self, device_id: str) -> dict[str, Any]:
+        with self._lock:
+            device = self._find_device(device_id)
+            if device is None:
+                raise KeyError(device_id)
+
+            deleted = copy.deepcopy(device)
+            self.devices.remove(device)
+            self._save_devices()
+            self._save_state()
+            self._add_event(
+                "device",
+                f"Удалено устройство «{deleted['name']}» ({device_id})",
+            )
+            return deleted
 
     def get_device(self, device_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -194,6 +247,13 @@ class Storage:
             value = value + random.uniform(-1.0, 1.0)
 
         state["value"] = round(value, 1)
+
+    def _next_device_id(self, base: str) -> str:
+        existing = {device["id"] for device in self.devices}
+        number = 1
+        while f"{base}_{number}" in existing:
+            number += 1
+        return f"{base}_{number}"
 
     def _find_device(self, device_id: str) -> dict[str, Any] | None:
         for device in self.devices:

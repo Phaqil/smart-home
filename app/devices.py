@@ -1,6 +1,67 @@
 from __future__ import annotations
 
+import copy
 from typing import Any
+
+
+DEVICE_TEMPLATES: dict[str, dict[str, Any]] = {
+    "lamp": {
+        "title": "Лампа",
+        "type": "switch",
+        "capabilities": ["switch"],
+        "state": {"on": False},
+    },
+    "socket": {
+        "title": "Розетка",
+        "type": "switch",
+        "capabilities": ["switch"],
+        "state": {"on": False},
+    },
+    "dimmer": {
+        "title": "Диммер",
+        "type": "dimmer",
+        "capabilities": ["switch", "brightness"],
+        "state": {"on": False, "brightness": 50},
+    },
+    "temperature_sensor": {
+        "title": "Датчик температуры",
+        "type": "sensor",
+        "capabilities": ["temperature"],
+        "state": {"value": 22.0, "unit": "°C"},
+    },
+    "humidity_sensor": {
+        "title": "Датчик влажности",
+        "type": "sensor",
+        "capabilities": ["humidity"],
+        "state": {"value": 45.0, "unit": "%"},
+    },
+    "light_sensor": {
+        "title": "Датчик освещённости",
+        "type": "sensor",
+        "capabilities": ["light"],
+        "state": {"value": 300.0, "unit": "lx"},
+    },
+    "motion_sensor": {
+        "title": "Датчик движения",
+        "type": "motion",
+        "capabilities": ["motion"],
+        "state": {"motion": False, "value": False},
+    },
+}
+
+
+def list_device_templates() -> list[dict[str, Any]]:
+    """Возвращает каталог шаблонов для добавления устройств."""
+    return [
+        {
+            "id": template_id,
+            "title": template["title"],
+            "type": template["type"],
+            "capabilities": list(template["capabilities"]),
+            "state": copy.deepcopy(template["state"]),
+        }
+        for template_id, template in DEVICE_TEMPLATES.items()
+    ]
 
 
 def apply_command(device: dict[str, Any], command: str, value: Any = None) -> str:

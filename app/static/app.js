@@ -1,5 +1,15 @@
 const $ = (selector) => document.querySelector(selector);
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[char]);
+}
+
 async function api(path, options = {}) {
   const response = await fetch(path, {
     headers: { "Content-Type": "application/json" },
@@ -8,7 +18,15 @@ async function api(path, options = {}) {
 
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(data.detail || `Ошибка ${response.status}`);
+    const detail = data.detail;
+    if (Array.isArray(detail)) {
+      const text = detail
+        .map((item) => item.msg || "")
+        .filter(Boolean)
+        .join("; ");
+      throw new Error(text || `Ошибка ${response.status}`);
+    }
+    throw new Error(detail || `Ошибка ${response.status}`);
   }
 
   return response.json();
@@ -58,6 +76,15 @@ function buttonRow(items) {
   return row;
 }
 
+function deleteButton(device) {
+  const button = document.createElement("button");
+  button.className = "btn small danger";
+  button.type = "button";
+  button.textContent = "Удалить";
+  button.onclick = () => deleteDevice(device);
+  return button;
+}
+
 function deviceCard(device) {
   const card = document.createElement("article");
   card.className = "card device";
@@ -65,28 +92,28 @@ function deviceCard(device) {
   const stateClass = device.state.on ? "on" : "off";
   card.innerHTML = `
     <div class="card-top">
-      <span class="badge">${device.room}</span>
-      <span class="state ${stateClass}">${stateText(device)}</span>
+      <span class="badge">${escapeHtml(device.room)}</span>
+      <span class="state ${stateClass}">${escapeHtml(stateText(device))}</span>
     </div>
-    <h3>${device.name}</h3>
-    <p class="muted">id: ${device.id}</p>
+    <h3>${escapeHtml(device.name)}</h3>
+    <p class="muted">id: ${escapeHtml(device.id)}</p>
   `;
 
   if (device.type === "switch") {
-    card.append(
-      buttonRow([
-        ["Включить", () => command(device.id, "on")],
-        ["Выключить", () => command(device.id, "off")],
-        ["Переключить", () => command(device.id, "toggle")],
-      ])
-    );
+    const row = buttonRow([
+      ["Включить", () => command(device.id, "on")],
+      ["Выключить", () => command(device.id, "off")],
+      ["Переключить", () => command(device.id, "toggle")],
+    ]);
+    row.append(deleteButton(device));
+    card.append(row);
   }
 
   if (device.type === "dimmer") {
     const controls = document.createElement("div");
     controls.className = "dimmer";
     controls.innerHTML = `
-      <input type="range" min="0" max="100" value="${device.state.brightness ?? 0}">
+      <input type="range" min="0" max="100" value="${Number(device.state.brightness) || 0}">
       <button class="btn small" type="button">Задать</button>
     `;
 
@@ -95,12 +122,12 @@ function deviceCard(device) {
       command(device.id, "set", Number(range.value));
 
     card.append(controls);
-    card.append(
-      buttonRow([
-        ["Включить", () => command(device.id, "on")],
-        ["Выключить", () => command(device.id, "off")],
-      ])
-    );
+    const row = buttonRow([
+      ["Включить", () => command(device.id, "on")],
+      ["Выключить", () => command(device.id, "off")],
+    ]);
+    row.append(deleteButton(device));
+    card.append(row);
   }
 
   return card;
@@ -122,15 +149,73 @@ function sensorCard(device) {
 
   card.innerHTML = `
     <div class="card-top">
-      <span class="badge">${device.room}</span>
-      <span class="state ${active ? "on" : "off"}">${badge}</span>
+      <span class="badge">${escapeHtml(device.room)}</span>
+      <span class="state ${active ? "on" : "off"}">${escapeHtml(badge)}</span>
     </div>
-    <h3>${device.name}</h3>
-    <p class="value">${value} ${device.state.unit || ""}</p>
-    <p class="muted">id: ${device.id}</p>
+    <h3>${escapeHtml(device.name)}</h3>
+    <p class="value">${escapeHtml(value)} ${escapeHtml(device.state.unit || "")}</p>
+    <p class="muted">id: ${escapeHtml(device.id)}</p>
   `;
 
+  const row = document.createElement("div");
+  row.className = "buttons";
+  row.append(deleteButton(device));
+  card.append(row);
+
   return card;
+}
+
+async function deleteDevice(device) {
+  if (!confirm(`Удалить устройство «${device.name}»?`)) {
+    return;
+  }
+
+  try {
+    await api(`/api/devices/${encodeURIComponent(device.id)}`, {
+      method: "DELETE",
+    });
+    setStatus("Устройство удалено");
+    await loadAll();
+  } catch (error) {
+    setStatus(error.message, false);
+  }
+}
+
+async function createDevice(event) {
+  event.preventDefault();
+
+  const body = {
+    template: $("#templateSelect").value,
+    name: $("#deviceName").value.trim(),
+    room: $("#deviceRoom").value.trim(),
+  };
+
+  try {
+    const device = await api("/api/devices", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    $("#deviceForm").reset();
+    $("#deviceForm").hidden = true;
+    setStatus(`Добавлено: ${device.name}`);
+    await loadAll();
+  } catch (error) {
+    setStatus(error.message, false);
+  }
+}
+
+async function loadTemplates() {
+  const templates = await api("/api/device-templates");
+  const select = $("#templateSelect");
+
+  select.replaceChildren(
+    ...templates.map((template) => {
+      const option = document.createElement("option");
+      option.value = template.id;
+      option.textContent = template.title;
+      return option;
+    })
+  );
 }
 
 async function command(deviceId, commandName, value = null) {
@@ -177,6 +262,17 @@ async function loadDevices() {
 
   const sensorsBox = $("#sensors");
   sensorsBox.replaceChildren(...sensors.map(sensorCard));
+
+  const rooms = [...new Set(devices.map((device) => device.room))].sort((a, b) =>
+    a.localeCompare(b, "ru")
+  );
+  $("#roomsList").replaceChildren(
+    ...rooms.map((room) => {
+      const option = document.createElement("option");
+      option.value = room;
+      return option;
+    })
+  );
 }
 
 async function loadScenarios() {
@@ -188,7 +284,7 @@ async function loadScenarios() {
       const button = document.createElement("button");
       button.className = "scenario";
       button.type = "button";
-      button.innerHTML = `<strong>${scenario.name}</strong><span>${scenario.description}</span>`;
+      button.innerHTML = `<strong>${escapeHtml(scenario.name)}</strong><span>${escapeHtml(scenario.description)}</span>`;
       button.onclick = () => runScenario(scenario.id);
       return button;
     })
@@ -246,8 +342,16 @@ async function simulateSensors() {
 document.addEventListener("DOMContentLoaded", () => {
   $("#refresh").onclick = () => loadAll().catch((error) => setStatus(error.message, false));
   $("#simulate").onclick = simulateSensors;
+  $("#addDeviceBtn").onclick = () => {
+    $("#deviceForm").hidden = false;
+    $("#deviceName").focus();
+  };
+  $("#cancelDeviceBtn").onclick = () => {
+    $("#deviceForm").hidden = true;
+  };
+  $("#deviceForm").onsubmit = createDevice;
 
-  loadAll()
+  Promise.all([loadTemplates(), loadAll()])
     .then(() => setStatus("Готово"))
     .catch((error) => setStatus(error.message, false));
 });

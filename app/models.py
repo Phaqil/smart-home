@@ -2,7 +2,29 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+class DeviceTemplate(BaseModel):
+    id: str
+    title: str
+    type: str
+    capabilities: list[str] = Field(default_factory=list)
+    state: dict[str, Any] = Field(default_factory=dict)
+
+
+class DeviceCreate(BaseModel):
+    template: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=80)
+    room: str = Field(min_length=1, max_length=80)
+
+    @field_validator("template", "name", "room")
+    @classmethod
+    def strip_and_check(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Поле не может быть пустым")
+        return value
 
 
 class Device(BaseModel):
@@ -20,6 +42,11 @@ class CommandRequest(BaseModel):
 
 
 class CommandResult(BaseModel):
+    device: Device
+    message: str
+
+
+class DeleteDeviceResult(BaseModel):
     device: Device
     message: str
 

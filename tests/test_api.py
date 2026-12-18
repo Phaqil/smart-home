@@ -181,3 +181,121 @@ def test_state_persists(tmp_path: Path) -> None:
     second_client = TestClient(create_app(data_dir))
     lamp = second_client.get("/api/devices/lamp").json()
     assert lamp["state"]["on"] is True
+
+
+def test_device_templates(client: TestClient) -> None:
+    response = client.get("/api/device-templates")
+    assert response.status_code == 200
+
+    templates = {item["id"]: item for item in response.json()}
+    assert {"lamp", "socket", "dimmer", "temperature_sensor", "motion_sensor"} <= set(templates)
+    assert templates["lamp"]["title"] == "Лампа"
+    assert templates["lamp"]["type"] == "switch"
+
+
+def test_create_device_from_template(client: TestClient) -> None:
+    response = client.post(
+        "/api/devices",
+        json={"template": "lamp", "name": "  Лампа в гараже  ", "room": " Гараж "},
+    )
+    assert response.status_code == 201
+
+    device = response.json()
+    assert device["id"] == "lamp_1"
+    assert device["name"] == "Лампа в гараже"
+    assert device["room"] == "Гараж"
+    assert device["type"] == "switch"
+    assert device["state"] == {"on": False}
+
+    second = client.post(
+        "/api/devices",
+        json={"template": "lamp", "name": "Вторая лампа", "room": "Гараж"},
+    ).json()
+    assert second["id"] == "lamp_2"
+    assert len(client.get("/api/devices").json()) == 6
+
+    command = client.post("/api/devices/lamp_1/commands", json={"command": "on"})
+    assert command.status_code == 200
+    assert command.json()["device"]["state"]["on"] is True
+
+    events = client.get("/api/events").json()
+    assert any(event["type"] == "device" for event in events)
+
+
+def test_create_sensor_and_simulate(client: TestClient) -> None:
+    response = client.post(
+        "/api/devices",
+        json={
+            "template": "temperature_sensor",
+            "name": "Температура на кухне",
+            "room": "Кухня",
+        },
+    )
+    assert response.status_code == 201
+    device = response.json()
+    assert device["id"] == "temperature_sensor_1"
+    assert device["type"] == "sensor"
+
+    simulated = client.post("/api/simulate").json()
+    assert len(simulated["devices"]) == 3
+    assert any(item["id"] == device["id"] for item in simulated["devices"])
+
+
+def test_create_device_unknown_template(client: TestClient) -> None:
+    response = client.post(
+        "/api/devices",
+        json={"template": "unknown", "name": "Нечто", "room": "Тест"},
+    )
+    assert response.status_code == 400
+    assert "Неизвестный шаблон" in response.json()["detail"]
+
+
+def test_create_device_validation(client: TestClient) -> None:
+    empty_name = client.post(
+        "/api/devices",
+        json={"template": "lamp", "name": "   ", "room": "Тест"},
+    )
+    assert empty_name.status_code == 422
+
+    no_room = client.post(
+        "/api/devices",
+        json={"template": "lamp", "name": "Лампа"},
+    )
+    assert no_room.status_code == 422
+
+
+def test_create_and_delete_device_persist(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    write_data(data_dir)
+
+    first_client = TestClient(create_app(data_dir))
+    created = first_client.post(
+        "/api/devices",
+        json={"template": "socket", "name": "Розетка в гараже", "room": "Гараж"},
+    )
+    assert created.status_code == 201
+    device_id = created.json()["id"]
+    assert device_id == "socket_1"
+
+    saved = json.loads((data_dir / "devices.json").read_text(encoding="utf-8"))
+    assert any(item["id"] == device_id for item in saved["devices"])
+
+    second_client = TestClient(create_app(data_dir))
+    assert second_client.get(f"/api/devices/{device_id}").status_code == 200
+
+    deleted = second_client.delete(f"/api/devices/{device_id}")
+    assert deleted.status_code == 200
+    assert deleted.json()["device"]["id"] == device_id
+
+    third_client = TestClient(create_app(data_dir))
+    assert third_client.get(f"/api/devices/{device_id}").status_code == 404
+    saved = json.loads((data_dir / "devices.json").read_text(encoding="utf-8"))
+    assert all(item["id"] != device_id for item in saved["devices"])
+
+    state = json.loads((data_dir / "state.json").read_text(encoding="utf-8"))
+    assert device_id not in state["devices"]
+
+
+def test_delete_unknown_device(client: TestClient) -> None:
+    response = client.delete("/api/devices/nope")
+    assert response.status_code == 404

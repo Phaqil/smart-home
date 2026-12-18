@@ -10,7 +10,10 @@ from fastapi.staticfiles import StaticFiles
 from .models import (
     CommandRequest,
     CommandResult,
+    DeleteDeviceResult,
     Device,
+    DeviceCreate,
+    DeviceTemplate,
     Event,
     Scenario,
     ScenarioResult,
@@ -48,12 +51,31 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     def list_devices() -> list[dict]:
         return storage.list_devices()
 
+    @app.get("/api/device-templates", response_model=list[DeviceTemplate])
+    def list_device_templates() -> list[dict]:
+        return storage.list_device_templates()
+
+    @app.post("/api/devices", response_model=Device, status_code=201)
+    def create_device(request: DeviceCreate) -> dict:
+        try:
+            return storage.create_device(request.template, request.name, request.room)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error))
+
     @app.get("/api/devices/{device_id}", response_model=Device)
     def get_device(device_id: str) -> dict:
         device = storage.get_device(device_id)
         if device is None:
             raise HTTPException(status_code=404, detail="Устройство не найдено")
         return device
+
+    @app.delete("/api/devices/{device_id}", response_model=DeleteDeviceResult)
+    def delete_device(device_id: str) -> dict:
+        try:
+            device = storage.delete_device(device_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Устройство не найдено")
+        return {"device": device, "message": "Устройство удалено"}
 
     @app.post("/api/devices/{device_id}/commands", response_model=CommandResult)
     def send_command(device_id: str, request: CommandRequest) -> dict:

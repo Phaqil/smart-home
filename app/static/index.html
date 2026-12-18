@@ -19,8 +19,37 @@
     <section>
       <div class="section-head">
         <h2>Устройства</h2>
-        <button id="refresh" class="btn ghost" type="button">Обновить</button>
+        <div class="actions">
+          <button id="addDeviceBtn" class="btn" type="button">Добавить устройство</button>
+          <button id="refresh" class="btn ghost" type="button">Обновить</button>
+        </div>
       </div>
+
+      <form id="deviceForm" class="panel" hidden>
+        <h3>Новое устройство</h3>
+        <div class="form-grid">
+          <label>
+            Шаблон
+            <select id="templateSelect" name="template" required></select>
+          </label>
+          <label>
+            Название
+            <input id="deviceName" name="name" type="text" maxlength="80"
+                   placeholder="Например, Лампа в гараже" required>
+          </label>
+          <label>
+            Комната
+            <input id="deviceRoom" name="room" type="text" maxlength="80"
+                   list="roomsList" placeholder="Например, Гараж" required>
+            <datalist id="roomsList"></datalist>
+          </label>
+        </div>
+        <div class="buttons">
+          <button class="btn" type="submit">Добавить</button>
+          <button id="cancelDeviceBtn" class="btn ghost" type="button">Отмена</button>
+        </div>
+      </form>
+
       <div id="devices" class="grid"></div>
     </section>
 
