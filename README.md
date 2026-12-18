@@ -50,8 +50,18 @@ smart-home/
 │   ├── ЭМУЛЯТОР.md     # запуск в QEMU
 │   └── arm64-qemu.log  # лог прогона на ARM
 ├── emulator/
-│   ├── start-smart-home.bat  # демо в QEMU в один клик
-│   ├── stop-smart-home.bat
+│   ├── start-smart-home.bat  # демо в QEMU в один клик (Windows)
+│   ├── start-smart-home.sh   # то же для Linux/macOS/Git Bash
+│   ├── stop-smart-home.bat / .sh
+│   ├── guest-init.sh         # /init внутри гостя
+│   ├── update-initramfs.py   # пересборка образа из текущего кода
+│   ├── kernel8.img           # ядро Raspberry Pi OS (arm64)
+│   ├── bcm2710-rpi-3-b.dtb   # device tree Raspberry Pi 3B
+│   ├── app-initramfs.cpio.gz # гостевая система: Python 3.13, пакеты, проект
+│   └── README.md
+├── deploy/
+│   ├── install-on-pi.sh      # установка на настоящий Raspberry Pi
+│   ├── smart-home.service.template
 │   └── README.md
 ├── .github/
 │   └── workflows/
@@ -300,6 +310,22 @@ curl -X POST http://127.0.0.1:8000/api/devices \
 То есть текущий проект — это заготовка: интерфейс уже есть, останется
 подставить реальное железо.
 
+### Установка на настоящий Raspberry Pi
+
+Код не привязан к эмулятору, поэтому на плате с Raspberry Pi OS проект
+ставится из корня склонированного репозитория одной командой:
+
+```bash
+git clone https://github.com/Phaqil/smart-home.git
+cd smart-home
+sudo bash deploy/install-on-pi.sh
+```
+
+Скрипт создаёт `.venv`, ставит зависимости из `requirements.txt`, заводит
+службу systemd `smart-home.service` с автозапуском и печатает адрес вида
+`http://<IP-платы>:8000/`. Повторный запуск обновляет зависимости и
+перезапускает службу. Подробнее — [`deploy/README.md`](deploy/README.md).
+
 ## Тесты
 
 ```bash
@@ -308,8 +334,8 @@ pytest
 
 Тесты проверяют API, команды, сценарии, датчики, добавление и удаление
 устройств по шаблонам и сохранение состояния (сейчас 20 тестов).
-Тот же набор я прогнал в Raspberry Pi OS (arm64) под QEMU — на момент того
-прогона было 13 passed, сервер отвечает. Подробности — в
+Этот же набор запускается при каждой загрузке гостя в Raspberry Pi OS
+(arm64) под QEMU: `20 passed`, сервер отвечает. Подробности — в
 [`docs/ЭМУЛЯТОР.md`](docs/ЭМУЛЯТОР.md).
 
 ## Демо в эмуляторе в один клик
@@ -317,18 +343,25 @@ pytest
 В папке [`emulator/`](emulator/README.md) лежит запуск проекта внутри
 Raspberry Pi OS (arm64) под QEMU:
 
-1. установить QEMU (или положить портативную сборку в `emulator\qemu\`);
-2. дважды щёлкнуть `emulator\start-smart-home.bat`;
+1. установить QEMU (или положить портативную сборку в `emulator/qemu/`);
+2. Windows — дважды щёлкнуть `emulator\start-smart-home.bat`; Linux, macOS
+   или Git Bash — запустить `./emulator/start-smart-home.sh`;
 3. дождаться, пока откроется <http://127.0.0.1:8080/>.
 
-Батник сам скачивает ядро и образ гостевой системы из Releases (около 66 МБ),
-запускает QEMU, ждёт ответа `/api/health` и открывает браузер. Остановка —
-`emulator\stop-smart-home.bat`. SD-карта на 3 ГБ не нужна: Python, пакеты и
-проект лежат в одном `app-initramfs.cpio.gz` и грузятся в память.
+Ядро `kernel8.img`, device tree `bcm2710-rpi-3-b.dtb` и образ гостевой
+системы `app-initramfs.cpio.gz` лежат прямо в `emulator/` (около 60 МБ). Если
+их нет, скрипты скачают файлы из раздела Releases (`qemu-demo-v2`). При
+загрузке гость сам прогоняет pytest, поднимает Uvicorn на порту 8000 и
+перезапускает его при сбое. Остановка — `stop-smart-home.bat` /
+`./emulator/stop-smart-home.sh`. SD-карта на 3 ГБ не нужна: Python 3.13
+(arm64), пакеты и проект лежат в `app-initramfs.cpio.gz` и грузятся в память.
 
-Пути не зашиты: батник использует свой каталог (`%~dp0`) и ищет QEMU в
-`qemu\`, `PATH` и `Program Files`. Поэтому папку можно скопировать на другой
-компьютер и запускать там же.
+После правок кода образ пересобирается без QEMU:
+`python emulator/update-initramfs.py` (или `start-smart-home.sh --rebuild`).
+
+Пути не зашиты: скрипты берут свой каталог, ищут QEMU в `emulator/qemu/`,
+`PATH` и `Program Files`, а в Windows запускают QEMU с относительными путями —
+поэтому репозиторий может лежать даже в папке с кириллицей.
 
 ## GitHub
 

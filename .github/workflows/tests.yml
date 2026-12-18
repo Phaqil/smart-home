@@ -19,6 +19,11 @@ jobs:
           pip install -r requirements.txt
       - name: Тесты
         run: python -m pytest -q
+      - name: Проверка скриптов эмулятора и установки на Pi
+        run: |
+          bash -n emulator/start-smart-home.sh emulator/stop-smart-home.sh emulator/guest-init.sh deploy/install-on-pi.sh
+          python emulator/update-initramfs.py --out /tmp/check-initramfs.cpio.gz
+          cmp /tmp/check-initramfs.cpio.gz emulator/app-initramfs.cpio.gz
       - name: Проверка запуска (uvicorn + /api/health)
         run: |
           python -m uvicorn app.main:app --host 127.0.0.1 --port 8123 &

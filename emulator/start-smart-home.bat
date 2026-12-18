@@ -3,7 +3,7 @@ setlocal
 title Smart Home - Raspberry Pi emulator
 set "DIR=%~dp0"
 set "PORT=8080"
-set "TAG=qemu-demo-v1"
+set "TAG=qemu-demo-v2"
 set "BASE=https://github.com/Phaqil/smart-home/releases/download/%TAG%"
 set "PF=%ProgramFiles%"
 set "PF86=%ProgramFiles(x86)%"
@@ -47,12 +47,13 @@ if not errorlevel 1 (
 )
 
 echo Starting Raspberry Pi OS (arm64) in QEMU ...
-start "Smart Home QEMU" /min "%QEMU%" -M raspi3b -m 1024 ^
-  -kernel "%DIR%kernel8.img" -dtb "%DIR%bcm2710-rpi-3-b.dtb" ^
-  -initrd "%DIR%app-initramfs.cpio.gz" ^
+rem /D and relative file names: the repo path itself may contain non-ASCII characters.
+start "Smart Home QEMU" /min /D "%DIR%" "%QEMU%" -M raspi3b -m 1024 ^
+  -kernel kernel8.img -dtb bcm2710-rpi-3-b.dtb ^
+  -initrd app-initramfs.cpio.gz ^
   -netdev user,id=net0,hostfwd=tcp:127.0.0.1:%PORT%-:8000 -device usb-net,netdev=net0 ^
   -append "console=ttyAMA1,115200 rdinit=/init" ^
-  -serial "file:%DIR%qemu.log" -display none
+  -serial "file:qemu.log" -display none
 
 :wait
 echo Waiting for the web interface (first start 20-60 seconds) ...

@@ -9,10 +9,9 @@ env/
 data/state.json
 *.log
 
-# образы для демо в QEMU: скачиваются из Releases, в git не нужны
-emulator/kernel8.img
-emulator/*.dtb
-emulator/*.cpio.gz
-emulator/*.img
-emulator/*.qcow2
+# эмулятор QEMU: образы (kernel8.img, dtb, app-initramfs.cpio.gz) лежат в git,
+# а тут только локальные артефакты запуска
 emulator/qemu/
+emulator/qemu.pid
+emulator/*.tmp
+emulator/*.qcow2
