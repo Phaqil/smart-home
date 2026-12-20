@@ -15,6 +15,8 @@ from .models import (
     DeviceCreate,
     DeviceTemplate,
     Event,
+    RoomCommandResult,
+    RoomSummary,
     Scenario,
     ScenarioResult,
     SimulateResult,
@@ -87,6 +89,19 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(error))
 
         return {"device": device, "message": message}
+
+    @app.get("/api/rooms", response_model=list[RoomSummary])
+    def list_rooms() -> list[dict]:
+        return storage.list_rooms()
+
+    @app.post("/api/rooms/{room}/commands", response_model=RoomCommandResult)
+    def send_room_command(room: str, request: CommandRequest) -> dict:
+        try:
+            return storage.command_room(room, request.command, request.value)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Комната не найдена")
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error))
 
     @app.get("/api/sensors", response_model=list[Device])
     def list_sensors() -> list[dict]:

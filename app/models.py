@@ -51,6 +51,28 @@ class DeleteDeviceResult(BaseModel):
     message: str
 
 
+class RoomSummary(BaseModel):
+    name: str
+    devices: int
+    sensors: int
+    actuators: int
+    on: int
+
+
+class RoomCommandItem(BaseModel):
+    device_id: str
+    device_name: str
+    ok: bool
+    message: str
+
+
+class RoomCommandResult(BaseModel):
+    room: str
+    command: str
+    results: list[RoomCommandItem]
+    message: str
+
+
 class ScenarioAction(BaseModel):
     device_id: str
     command: str

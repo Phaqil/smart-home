@@ -299,3 +299,192 @@ def test_create_and_delete_device_persist(tmp_path: Path) -> None:
 def test_delete_unknown_device(client: TestClient) -> None:
     response = client.delete("/api/devices/nope")
     assert response.status_code == 404
+
+
+def create_device(client: TestClient, template: str, name: str, room: str) -> dict:
+    response = client.post(
+        "/api/devices",
+        json={"template": template, "name": name, "room": room},
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def test_list_rooms(client: TestClient) -> None:
+    response = client.get("/api/rooms")
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "name": "Тест",
+            "devices": 4,
+            "sensors": 2,
+            "actuators": 2,
+            "on": 0,
+        }
+    ]
+
+    lamp = create_device(client, "lamp", "Лампа в гараже", "Гараж")
+    create_device(client, "motion_sensor", "Движение в гараже", "Гараж")
+    create_device(client, "dimmer", "Диммер на кухне", "Кухня")
+    client.post(f"/api/devices/{lamp['id']}/commands", json={"command": "on"})
+
+    rooms = {room["name"]: room for room in client.get("/api/rooms").json()}
+    assert list(rooms) == ["Гараж", "Кухня", "Тест"]
+    assert rooms["Гараж"] == {
+        "name": "Гараж",
+        "devices": 2,
+        "sensors": 1,
+        "actuators": 1,
+        "on": 1,
+    }
+    assert rooms["Кухня"]["devices"] == 1
+    assert rooms["Кухня"]["actuators"] == 1
+    assert rooms["Кухня"]["on"] == 0
+    assert rooms["Тест"]["actuators"] == 2
+
+
+def test_room_command_on_off_toggle(client: TestClient) -> None:
+    lamp = create_device(client, "lamp", "Лампа в гараже", "Гараж")
+    dimmer = create_device(client, "dimmer", "Диммер в гараже", "Гараж")
+    create_device(client, "temperature_sensor", "Температура в гараже", "Гараж")
+
+    response = client.post(
+        "/api/rooms/Гараж/commands",
+        json={"command": "on"},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["room"] == "Гараж"
+    assert result["command"] == "on"
+    assert [item["device_id"] for item in result["results"]] == [
+        lamp["id"],
+        dimmer["id"],
+    ]
+    assert all(item["ok"] for item in result["results"])
+    assert "2 из 2" in result["message"]
+
+    assert client.get(f"/api/devices/{lamp['id']}").json()["state"]["on"] is True
+    dimmer_state = client.get(f"/api/devices/{dimmer['id']}").json()["state"]
+    assert dimmer_state["on"] is True
+    assert dimmer_state["brightness"] == 50
+
+    rooms = {room["name"]: room for room in client.get("/api/rooms").json()}
+    assert rooms["Гараж"]["on"] == 2
+
+    # Имя комнаты в URL можно писать в другом регистре.
+    response = client.post(
+        "/api/rooms/гараж/commands",
+        json={"command": "off"},
+    )
+    assert response.status_code == 200
+    assert response.json()["room"] == "Гараж"
+    assert client.get(f"/api/devices/{lamp['id']}").json()["state"]["on"] is False
+    assert client.get(f"/api/devices/{dimmer['id']}").json()["state"]["on"] is False
+
+    response = client.post(
+        "/api/rooms/Гараж/commands",
+        json={"command": "toggle"},
+    )
+    assert response.status_code == 200
+    assert client.get(f"/api/devices/{lamp['id']}").json()["state"]["on"] is True
+    assert client.get(f"/api/devices/{dimmer['id']}").json()["state"]["on"] is True
+
+    events = client.get("/api/events").json()
+    assert events[-1]["type"] == "room"
+    assert "Гараж" in events[-1]["message"]
+
+
+def test_room_command_set_brightness(client: TestClient) -> None:
+    lamp = create_device(client, "lamp", "Лампа в гараже", "Гараж")
+    dimmer = create_device(client, "dimmer", "Диммер в гараже", "Гараж")
+
+    response = client.post(
+        "/api/rooms/Гараж/commands",
+        json={"command": "set", "value": 40},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    results = {item["device_id"]: item for item in result["results"]}
+
+    assert results[dimmer["id"]]["ok"] is True
+    assert results[lamp["id"]]["ok"] is False
+    assert "on, off, toggle" in results[lamp["id"]]["message"]
+    assert "1 из 2" in result["message"]
+
+    dimmer_state = client.get(f"/api/devices/{dimmer['id']}").json()["state"]
+    assert dimmer_state == {"on": True, "brightness": 40}
+    assert client.get(f"/api/devices/{lamp['id']}").json()["state"]["on"] is False
+
+    too_bright = client.post(
+        "/api/rooms/Гараж/commands",
+        json={"command": "set", "value": 150},
+    )
+    assert too_bright.status_code == 400
+
+    not_a_number = client.post(
+        "/api/rooms/Гараж/commands",
+        json={"command": "set"},
+    )
+    assert not_a_number.status_code == 400
+
+
+def test_room_command_errors(client: TestClient) -> None:
+    unknown_room = client.post(
+        "/api/rooms/Коридор/commands",
+        json={"command": "on"},
+    )
+    assert unknown_room.status_code == 404
+    assert "Комната не найдена" in unknown_room.json()["detail"]
+
+    unknown_command = client.post(
+        "/api/rooms/Тест/commands",
+        json={"command": "nonsense"},
+    )
+    assert unknown_command.status_code == 400
+    assert "on, off, toggle, set" in unknown_command.json()["detail"]
+
+
+def test_room_without_actuators(client: TestClient) -> None:
+    create_device(client, "temperature_sensor", "Температура в саду", "Сад")
+
+    response = client.post(
+        "/api/rooms/Сад/commands",
+        json={"command": "on"},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["results"] == []
+    assert "нет устройств" in result["message"]
+
+    events = client.get("/api/events").json()
+    assert events[-1]["type"] == "room"
+
+
+def test_room_command_persists(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    write_data(data_dir)
+
+    first_client = TestClient(create_app(data_dir))
+    lamp = create_device(first_client, "lamp", "Лампа в гараже", "Гараж")
+    response = first_client.post(
+        "/api/rooms/Гараж/commands",
+        json={"command": "on"},
+    )
+    assert response.status_code == 200
+
+    second_client = TestClient(create_app(data_dir))
+    assert (
+        second_client.get(f"/api/devices/{lamp['id']}").json()["state"]["on"]
+        is True
+    )
+    rooms = {room["name"]: room for room in second_client.get("/api/rooms").json()}
+    assert rooms["Гараж"]["on"] == 1
+
+    saved = json.loads((data_dir / "state.json").read_text(encoding="utf-8"))
+    assert saved["devices"][lamp["id"]]["on"] is True
+
+
+def test_index_has_room_controls(client: TestClient) -> None:
+    html = client.get("/").text
+    for element_id in ("roomChips", "roomPanel", "roomOn", "roomOff"):
+        assert f'id="{element_id}"' in html

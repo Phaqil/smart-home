@@ -10,6 +10,10 @@ from typing import Any
 
 from .devices import DEVICE_TEMPLATES, apply_command, list_device_templates
 
+ACTUATOR_TYPES = ("switch", "dimmer")
+SENSOR_TYPES = ("sensor", "motion")
+ROOM_COMMANDS = ("on", "off", "toggle", "set")
+
 
 class Storage:
     """Простое хранилище на JSON-файлах.
@@ -134,9 +138,107 @@ class Storage:
             sensors = [
                 device
                 for device in self.devices
-                if device["type"] in ("sensor", "motion")
+                if device["type"] in SENSOR_TYPES
             ]
             return copy.deepcopy(sensors)
+
+    def list_rooms(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rooms: dict[str, dict[str, Any]] = {}
+            for device in self.devices:
+                name = device["room"]
+                summary = rooms.setdefault(
+                    name,
+                    {
+                        "name": name,
+                        "devices": 0,
+                        "sensors": 0,
+                        "actuators": 0,
+                        "on": 0,
+                    },
+                )
+                summary["devices"] += 1
+                if device["type"] in ACTUATOR_TYPES:
+                    summary["actuators"] += 1
+                    if device.get("state", {}).get("on"):
+                        summary["on"] += 1
+                else:
+                    summary["sensors"] += 1
+
+            return sorted(
+                (copy.deepcopy(room) for room in rooms.values()),
+                key=lambda room: room["name"].lower(),
+            )
+
+    def command_room(
+        self,
+        room: str,
+        command: str,
+        value: Any = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            target = room.strip().casefold()
+            devices = [
+                device
+                for device in self.devices
+                if device.get("room", "").strip().casefold() == target
+            ]
+            if not devices:
+                raise KeyError(room)
+
+            canonical = devices[0]["room"]
+
+            if command not in ROOM_COMMANDS:
+                raise ValueError(
+                    "Для комнаты доступны команды: on, off, toggle, set"
+                )
+            if command == "set":
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise ValueError("Для команды set нужно число от 0 до 100")
+                if not 0 <= int(value) <= 100:
+                    raise ValueError("Яркость должна быть от 0 до 100")
+
+            results: list[dict[str, Any]] = []
+            for device in devices:
+                if device["type"] not in ACTUATOR_TYPES:
+                    continue
+
+                try:
+                    message = apply_command(device, command, value)
+                    results.append(
+                        {
+                            "device_id": device["id"],
+                            "device_name": device["name"],
+                            "ok": True,
+                            "message": message,
+                        }
+                    )
+                except ValueError as error:
+                    results.append(
+                        {
+                            "device_id": device["id"],
+                            "device_name": device["name"],
+                            "ok": False,
+                            "message": str(error),
+                        }
+                    )
+
+            if results:
+                ok_count = sum(1 for item in results if item["ok"])
+                message = f"Комната «{canonical}»: выполнено {ok_count} из {len(results)}"
+                event_message = f"{message} (команда {command})"
+            else:
+                message = f"В комнате «{canonical}» нет устройств, которыми можно управлять"
+                event_message = f"{message} (команда {command})"
+
+            self._save_state()
+            self._add_event("room", event_message)
+            return {
+                "room": canonical,
+                "command": command,
+                "results": results,
+                "message": message,
+            }
 
     def list_scenarios(self) -> list[dict[str, Any]]:
         with self._lock:

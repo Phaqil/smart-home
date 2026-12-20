@@ -122,6 +122,87 @@ h2 {
   border-color: var(--accent);
 }
 
+.room-bar {
+  margin-bottom: 14px;
+}
+
+.room-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: #9db9f5;
+  background: #f8fbff;
+}
+
+.chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.chip.active:hover {
+  background: var(--accent-dark);
+}
+
+.room-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.room-panel[hidden] {
+  display: none;
+}
+
+.room-panel-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.room-panel .actions {
+  align-items: center;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn:disabled:hover {
+  background: var(--accent);
+}
+
+.btn.ghost:disabled:hover {
+  background: #fff;
+}
+
+.empty {
+  margin: 0;
+  padding: 14px;
+  grid-column: 1 / -1;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));

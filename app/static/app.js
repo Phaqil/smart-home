@@ -247,29 +247,127 @@ async function runScenario(scenarioId) {
   }
 }
 
-async function loadDevices() {
-  const devices = await api("/api/devices");
+let selectedRoom = null;
 
-  const actuators = devices.filter((device) =>
+function roomChip(label, active, title, onClick) {
+  const chip = document.createElement("button");
+  chip.className = "chip" + (active ? " active" : "");
+  chip.type = "button";
+  chip.textContent = label;
+  chip.title = title;
+  chip.setAttribute("aria-pressed", String(active));
+  chip.onclick = onClick;
+  return chip;
+}
+
+function renderRooms(rooms, devices) {
+  const chips = $("#roomChips");
+  const total = devices.length;
+
+  chips.replaceChildren(
+    roomChip(
+      `Все (${total})`,
+      selectedRoom === null,
+      "Показать все комнаты",
+      () => selectRoom(null)
+    ),
+    ...rooms.map((room) =>
+      roomChip(
+        `${room.name} (${room.devices})`,
+        selectedRoom === room.name,
+        `Устройств: ${room.devices}, включено ${room.on} из ${room.actuators}`,
+        () => selectRoom(room.name)
+      )
+    )
+  );
+
+  const panel = $("#roomPanel");
+  const activeRoom = rooms.find((room) => room.name === selectedRoom);
+  if (!activeRoom) {
+    panel.hidden = true;
+    return;
+  }
+
+  panel.hidden = false;
+  $("#roomPanelTitle").textContent =
+    `Комната «${activeRoom.name}»: включено ${activeRoom.on} из ${activeRoom.actuators}`;
+  $("#roomOn").disabled = activeRoom.actuators === 0;
+  $("#roomOff").disabled = activeRoom.actuators === 0;
+}
+
+function selectRoom(roomName) {
+  selectedRoom = roomName;
+  loadDevices().catch((error) => setStatus(error.message, false));
+}
+
+async function commandRoom(commandName) {
+  if (!selectedRoom) {
+    return;
+  }
+
+  try {
+    const result = await api(
+      `/api/rooms/${encodeURIComponent(selectedRoom)}/commands`,
+      {
+        method: "POST",
+        body: JSON.stringify({ command: commandName }),
+      }
+    );
+    setStatus(result.message);
+    await loadAll();
+  } catch (error) {
+    setStatus(error.message, false);
+  }
+}
+
+function emptyNotice(text) {
+  const notice = document.createElement("p");
+  notice.className = "muted empty";
+  notice.textContent = text;
+  return notice;
+}
+
+async function loadDevices() {
+  const [devices, rooms] = await Promise.all([
+    api("/api/devices"),
+    api("/api/rooms"),
+  ]);
+
+  if (selectedRoom !== null && !rooms.some((room) => room.name === selectedRoom)) {
+    selectedRoom = null;
+  }
+
+  const visible = selectedRoom === null
+    ? devices
+    : devices.filter((device) => device.room === selectedRoom);
+
+  const actuators = visible.filter((device) =>
     ["switch", "dimmer"].includes(device.type)
   );
-  const sensors = devices.filter((device) =>
+  const sensors = visible.filter((device) =>
     ["sensor", "motion"].includes(device.type)
   );
 
   const devicesBox = $("#devices");
-  devicesBox.replaceChildren(...actuators.map(deviceCard));
+  devicesBox.replaceChildren(
+    ...(actuators.length
+      ? actuators.map(deviceCard)
+      : [emptyNotice(selectedRoom ? "В этой комнате нет ламп и розеток" : "Устройств пока нет")])
+  );
 
   const sensorsBox = $("#sensors");
-  sensorsBox.replaceChildren(...sensors.map(sensorCard));
-
-  const rooms = [...new Set(devices.map((device) => device.room))].sort((a, b) =>
-    a.localeCompare(b, "ru")
+  sensorsBox.replaceChildren(
+    ...(sensors.length
+      ? sensors.map(sensorCard)
+      : [emptyNotice(selectedRoom ? "В этой комнате нет датчиков" : "Датчиков пока нет")])
   );
+
+  renderRooms(rooms, devices);
+
   $("#roomsList").replaceChildren(
     ...rooms.map((room) => {
       const option = document.createElement("option");
-      option.value = room;
+      option.value = room.name;
       return option;
     })
   );
@@ -350,6 +448,8 @@ document.addEventListener("DOMContentLoaded", () => {
     $("#deviceForm").hidden = true;
   };
   $("#deviceForm").onsubmit = createDevice;
+  $("#roomOn").onclick = () => commandRoom("on");
+  $("#roomOff").onclick = () => commandRoom("off");
 
   Promise.all([loadTemplates(), loadAll()])
     .then(() => setStatus("Готово"))
