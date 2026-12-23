@@ -3,8 +3,8 @@
 
 Берёт готовый образ гостевой системы (Python 3.13 aarch64, FastAPI, Uvicorn,
 pytest, модули usb-сети для QEMU), заменяет в нём /init на guest-init.sh и
-целиком перекладывает /root/proj из этой папки: app, data/devices.json,
-data/scenarios.json, tests, requirements.txt, run.py.
+целиком перекладывает /root/proj из этой папки: app, data (кроме state.json),
+tests, requirements.txt, run.py.
 
 Запуск (из любой папки):
 
@@ -28,8 +28,8 @@ PROJECT_ROOT = EMULATOR_DIR.parent
 DEFAULT_IMAGE = EMULATOR_DIR / "app-initramfs.cpio.gz"
 DEFAULT_INIT = EMULATOR_DIR / "guest-init.sh"
 
-PROJECT_ITEMS = ("app", "tests", "data/devices.json", "data/scenarios.json", "requirements.txt", "run.py")
-SKIP_NAMES = {"__pycache__", ".pytest_cache"}
+PROJECT_ITEMS = ("app", "tests", "data", "requirements.txt", "run.py")
+SKIP_NAMES = {"__pycache__", ".pytest_cache", "state.json"}
 SKIP_SUFFIXES = {".pyc", ".pyo", ".tmp"}
 GUEST_PREFIX = "root/proj"
 

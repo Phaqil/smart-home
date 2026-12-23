@@ -17,6 +17,8 @@ from .models import (
     Event,
     RoomCommandResult,
     RoomSummary,
+    Rule,
+    RuleRunResult,
     Scenario,
     ScenarioResult,
     SimulateResult,
@@ -107,10 +109,30 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     def list_sensors() -> list[dict]:
         return storage.list_sensors()
 
+    @app.get("/api/rules", response_model=list[Rule])
+    def list_rules() -> list[dict]:
+        return storage.list_rules()
+
+    @app.post("/api/rules/run", response_model=list[RuleRunResult])
+    def run_rules() -> list[dict]:
+        return storage.evaluate_rules()
+
+    @app.post("/api/rules/{rule_id}/run", response_model=RuleRunResult)
+    def run_rule(rule_id: str) -> dict:
+        try:
+            return storage.run_rule(rule_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Правило не найдено")
+
     @app.post("/api/simulate", response_model=SimulateResult)
     def simulate_sensors() -> dict:
         devices = storage.simulate_sensors()
-        return {"message": "Показания датчиков обновлены", "devices": devices}
+        rules = storage.evaluate_rules()
+        return {
+            "message": "Показания датчиков обновлены",
+            "devices": devices,
+            "rules": rules,
+        }
 
     @app.get("/api/scenarios", response_model=list[Scenario])
     def list_scenarios() -> list[dict]:

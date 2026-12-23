@@ -1,0 +1,58 @@
+{
+  "rules": [
+    {
+      "id": "cold_living_room",
+      "name": "Обогрев гостиной",
+      "description": "Если температура в гостиной ниже 18 °C — включить обогреватель",
+      "enabled": true,
+      "when": {
+        "device_id": "temperature_living",
+        "field": "value",
+        "op": "<",
+        "value": 18
+      },
+      "actions": [
+        {
+          "device_id": "living_room_heater",
+          "command": "on"
+        }
+      ]
+    },
+    {
+      "id": "hot_living_room",
+      "name": "Проветривание",
+      "description": "Если температура в гостиной выше 26 °C — выключить обогреватель",
+      "enabled": true,
+      "when": {
+        "device_id": "temperature_living",
+        "field": "value",
+        "op": ">",
+        "value": 26
+      },
+      "actions": [
+        {
+          "device_id": "living_room_heater",
+          "command": "off"
+        }
+      ]
+    },
+    {
+      "id": "hall_motion_light",
+      "name": "Свет по движению",
+      "description": "Если датчик движения в прихожей сработал — включить свет в прихожей",
+      "enabled": true,
+      "when": {
+        "device_id": "motion_hall",
+        "field": "motion",
+        "op": "==",
+        "value": true
+      },
+      "actions": [
+        {
+          "device_id": "hall_lamp",
+          "command": "on"
+        }
+      ]
+    }
+  ]
+}

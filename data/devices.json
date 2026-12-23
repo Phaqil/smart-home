@@ -11,6 +11,16 @@
       }
     },
     {
+      "id": "living_room_heater",
+      "name": "Обогреватель в гостиной",
+      "type": "switch",
+      "room": "Гостиная",
+      "capabilities": ["switch"],
+      "state": {
+        "on": false
+      }
+    },
+    {
       "id": "bedroom_lamp",
       "name": "Лампа в спальне",
       "type": "dimmer",

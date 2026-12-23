@@ -4,7 +4,7 @@
 эмуляторе QEMU — без Raspberry Pi и без SD-карты на 3 ГБ. Всё, что нужно
 гостевой системе, лежит в одном `app-initramfs.cpio.gz`: ядро грузит его в
 память, внутри уже стоит Python 3.13 (aarch64), FastAPI, Uvicorn, pytest и
-сам проект. При загрузке гость сам прогоняет 27 тестов и поднимает сервер.
+сам проект. При загрузке гость сам прогоняет 35 тестов и поднимает сервер.
 
 ## Быстрый старт
 
@@ -62,7 +62,7 @@ start-smart-home.(bat|sh)
         └─ /init (guest-init.sh):
              1. монтирует /proc, /sys, /dev, /tmp;
              2. поднимает usb0 (модули cdc_ether/rndis_host из /opt/mods);
-             3. запускает pytest: 27 passed;
+             3. запускает pytest: 35 passed;
              4. стартует uvicorn app.main:app --host 0.0.0.0 --port 8000
                 и перезапускает его, если процесс упал.
 ```
@@ -93,7 +93,7 @@ fastapi 0.166.0 uvicorn 0.56.0
 iface=usb0
 === TESTS ===
 pytest_rc=0
-27 passed, 1 warning in 23.89s
+35 passed, 1 warning in 40.60s
 === SERVER ===
 Uvicorn running on http://0.0.0.0:8000
 === READY: http://127.0.0.1:8000/ ===
@@ -112,6 +112,8 @@ curl -X POST http://127.0.0.1:8080/api/rooms/Garage/commands \
   -H "Content-Type: application/json" \
   -d '{"command":"on"}'
 curl -X DELETE http://127.0.0.1:8080/api/devices/lamp_1
+curl http://127.0.0.1:8080/api/rules
+curl -X POST http://127.0.0.1:8080/api/rules/run
 ```
 
 У комнат с кириллическими названиями (например, `Гостиная`) имя в URL
@@ -131,10 +133,11 @@ python emulator/update-initramfs.py
 ```
 
 Скрипт читает образ, заменяет `/init` на `guest-init.sh` и целиком
-перекладывает `/root/proj` (`app/`, `data/devices.json`, `data/scenarios.json`,
-`tests/`, `requirements.txt`, `run.py`, без `__pycache__`), сохраняя Python и
-пакеты. Работает на любой ОС, где есть Python 3, — QEMU для пересборки не
-нужен. Результат детерминированный: повторная сборка даёт тот же файл.
+перекладывает `/root/proj` (`app/`, `data/` кроме `state.json`, `tests/`,
+`requirements.txt`, `run.py`, без `__pycache__` и `.pytest_cache`), сохраняя
+Python и пакеты. Работает на любой ОС, где есть Python 3, — QEMU для
+пересборки не нужен. Результат детерминированный: повторная сборка даёт тот
+же файл.
 
 Ядро `kernel8.img` и `bcm2710-rpi-3-b.dtb` при этом не меняются.
 

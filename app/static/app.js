@@ -248,6 +248,114 @@ async function runScenario(scenarioId) {
 }
 
 let selectedRoom = null;
+let devicesById = {};
+let rulesCache = [];
+
+function deviceName(deviceId) {
+  return devicesById[deviceId] ? devicesById[deviceId].name : deviceId;
+}
+
+function formatRuleValue(value) {
+  if (value === true) {
+    return "да";
+  }
+  if (value === false) {
+    return "нет";
+  }
+  return String(value);
+}
+
+function renderRules() {
+  const box = $("#rules");
+  if (!box) {
+    return;
+  }
+
+  if (rulesCache.length === 0) {
+    box.replaceChildren(emptyNotice("Правил пока нет — добавьте их в data/rules.json"));
+    return;
+  }
+
+  box.replaceChildren(
+    ...rulesCache.map((rule) => {
+      const card = document.createElement("article");
+      card.className = "rule" + (rule.enabled ? "" : " disabled");
+
+      const condition = rule.when;
+      const conditionText =
+        `${deviceName(condition.device_id)} (${condition.field}) ` +
+        `${condition.op} ${formatRuleValue(condition.value)}`;
+      const actionsText = rule.actions
+        .map((action) => {
+          const value =
+            action.value !== undefined && action.value !== null
+              ? ` ${action.value}`
+              : "";
+          return `${deviceName(action.device_id)}: ${action.command}${value}`;
+        })
+        .join("; ");
+      const badgeClass = rule.enabled
+        ? rule.triggers > 0
+          ? "on"
+          : "off"
+        : "off";
+      const badgeText = rule.enabled
+        ? `срабатывало: ${rule.triggers}`
+        : "выключено";
+
+      card.innerHTML = `
+        <div class="card-top">
+          <span class="badge">правило</span>
+          <span class="state ${badgeClass}">${escapeHtml(badgeText)}</span>
+        </div>
+        <h3>${escapeHtml(rule.name)}</h3>
+        ${rule.description ? `<p class="muted">${escapeHtml(rule.description)}</p>` : ""}
+        <p class="rule-text">Если ${escapeHtml(conditionText)} → ${escapeHtml(actionsText)}</p>
+        <p class="muted">id: ${escapeHtml(rule.id)}</p>
+      `;
+
+      const row = document.createElement("div");
+      row.className = "buttons";
+      const button = document.createElement("button");
+      button.className = "btn small";
+      button.type = "button";
+      button.textContent = "Проверить";
+      button.onclick = () => runRule(rule.id);
+      row.append(button);
+      card.append(row);
+
+      return card;
+    })
+  );
+}
+
+async function loadRules() {
+  rulesCache = await api("/api/rules");
+  renderRules();
+}
+
+async function runRule(ruleId) {
+  try {
+    const result = await api(`/api/rules/${encodeURIComponent(ruleId)}/run`, {
+      method: "POST",
+    });
+    setStatus(result.message);
+    await loadAll();
+  } catch (error) {
+    setStatus(error.message, false);
+  }
+}
+
+async function runAllRules() {
+  try {
+    const results = await api("/api/rules/run", { method: "POST" });
+    const fired = results.filter((item) => item.matched).length;
+    setStatus(`Сработало правил: ${fired} из ${results.length}`);
+    await loadAll();
+  } catch (error) {
+    setStatus(error.message, false);
+  }
+}
 
 function roomChip(label, active, title, onClick) {
   const chip = document.createElement("button");
@@ -333,6 +441,10 @@ async function loadDevices() {
     api("/api/rooms"),
   ]);
 
+  devicesById = Object.fromEntries(
+    devices.map((device) => [device.id, device])
+  );
+
   if (selectedRoom !== null && !rooms.some((room) => room.name === selectedRoom)) {
     selectedRoom = null;
   }
@@ -363,6 +475,7 @@ async function loadDevices() {
   );
 
   renderRooms(rooms, devices);
+  renderRules();
 
   $("#roomsList").replaceChildren(
     ...rooms.map((room) => {
@@ -424,13 +537,18 @@ async function loadEvents() {
 }
 
 async function loadAll() {
-  await Promise.all([loadDevices(), loadScenarios(), loadEvents()]);
+  await Promise.all([loadDevices(), loadScenarios(), loadRules(), loadEvents()]);
 }
 
 async function simulateSensors() {
   try {
-    await api("/api/simulate", { method: "POST" });
-    setStatus("Показания обновлены");
+    const simulated = await api("/api/simulate", { method: "POST" });
+    const fired = (simulated.rules || []).filter((item) => item.matched).length;
+    setStatus(
+      fired
+        ? `Показания обновлены, сработало правил: ${fired}`
+        : "Показания обновлены"
+    );
     await loadAll();
   } catch (error) {
     setStatus(error.message, false);
@@ -440,6 +558,7 @@ async function simulateSensors() {
 document.addEventListener("DOMContentLoaded", () => {
   $("#refresh").onclick = () => loadAll().catch((error) => setStatus(error.message, false));
   $("#simulate").onclick = simulateSensors;
+  $("#runRules").onclick = runAllRules;
   $("#addDeviceBtn").onclick = () => {
     $("#deviceForm").hidden = false;
     $("#deviceName").focus();

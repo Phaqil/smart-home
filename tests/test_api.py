@@ -65,7 +65,7 @@ SCENARIOS = {
 }
 
 
-def write_data(data_dir: Path) -> None:
+def write_data(data_dir: Path, rules: list[dict] | None = None) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
     (data_dir / "devices.json").write_text(
         json.dumps(DEVICES, ensure_ascii=False),
@@ -75,13 +75,39 @@ def write_data(data_dir: Path) -> None:
         json.dumps(SCENARIOS, ensure_ascii=False),
         encoding="utf-8",
     )
+    (data_dir / "rules.json").write_text(
+        json.dumps({"rules": rules or []}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+def make_client(tmp_path: Path, rules: list[dict] | None = None) -> TestClient:
+    data_dir = tmp_path / "data"
+    write_data(data_dir, rules)
+    return TestClient(create_app(data_dir))
+
+
+def make_rule(
+    rule_id: str,
+    when: dict,
+    actions: list[dict],
+    *,
+    name: str | None = None,
+    enabled: bool = True,
+) -> dict:
+    return {
+        "id": rule_id,
+        "name": name or rule_id,
+        "description": "",
+        "enabled": enabled,
+        "when": when,
+        "actions": actions,
+    }
 
 
 @pytest.fixture()
 def client(tmp_path: Path) -> TestClient:
-    data_dir = tmp_path / "data"
-    write_data(data_dir)
-    return TestClient(create_app(data_dir))
+    return make_client(tmp_path)
 
 
 def test_health(client: TestClient) -> None:
@@ -144,6 +170,7 @@ def test_simulate_sensors(client: TestClient) -> None:
     response = client.post("/api/simulate")
     assert response.status_code == 200
     assert len(response.json()["devices"]) == 2
+    assert response.json()["rules"] == []
 
 
 def test_run_scenario(client: TestClient) -> None:
@@ -488,3 +515,283 @@ def test_index_has_room_controls(client: TestClient) -> None:
     html = client.get("/").text
     for element_id in ("roomChips", "roomPanel", "roomOn", "roomOff"):
         assert f'id="{element_id}"' in html
+
+
+def test_list_rules(tmp_path: Path) -> None:
+    rules = [
+        make_rule(
+            "warm",
+            {"device_id": "temp", "op": "<", "value": 30},
+            [{"device_id": "lamp", "command": "on"}],
+            name="Тепло",
+        )
+    ]
+    client = make_client(tmp_path, rules)
+
+    response = client.get("/api/rules")
+    assert response.status_code == 200
+    items = response.json()
+    assert len(items) == 1
+    assert items[0]["id"] == "warm"
+    assert items[0]["name"] == "Тепло"
+    assert items[0]["enabled"] is True
+    assert items[0]["when"] == {
+        "device_id": "temp",
+        "field": "value",
+        "op": "<",
+        "value": 30,
+    }
+    assert items[0]["triggers"] == 0
+    assert items[0]["last_triggered"] is None
+
+
+def test_simulate_runs_rules(tmp_path: Path) -> None:
+    rules = [
+        make_rule(
+            "lamp_on",
+            {"device_id": "temp", "op": "<", "value": 100},
+            [{"device_id": "lamp", "command": "on"}],
+            name="Включить лампу",
+        ),
+        make_rule(
+            "never",
+            {"device_id": "temp", "op": ">", "value": 100},
+            [{"device_id": "lamp", "command": "off"}],
+            name="Никогда",
+        ),
+    ]
+    client = make_client(tmp_path, rules)
+
+    response = client.post("/api/simulate")
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload["devices"]) == 2
+
+    results = {item["rule_id"]: item for item in payload["rules"]}
+    assert results["lamp_on"]["matched"] is True
+    assert results["lamp_on"]["results"][0]["ok"] is True
+    assert "сработало" in results["lamp_on"]["message"]
+    assert "1 из 1" in results["lamp_on"]["message"]
+    assert results["never"]["matched"] is False
+    assert results["never"]["results"] == []
+    assert results["never"]["message"] == "Условие не выполнено"
+
+    assert client.get("/api/devices/lamp").json()["state"]["on"] is True
+
+    listed = {item["id"]: item for item in client.get("/api/rules").json()}
+    assert listed["lamp_on"]["triggers"] == 1
+    assert listed["lamp_on"]["last_triggered"] is not None
+    assert listed["never"]["triggers"] == 0
+    assert listed["never"]["last_triggered"] is None
+
+    events = client.get("/api/events").json()
+    assert events[-1]["type"] == "rule"
+    assert "Включить лампу" in events[-1]["message"]
+
+    client.post("/api/simulate")
+    listed = {item["id"]: item for item in client.get("/api/rules").json()}
+    assert listed["lamp_on"]["triggers"] == 2
+
+
+def test_motion_rule_and_dimmer_set(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    rules = [
+        make_rule(
+            "motion_dimmer",
+            {"device_id": "motion", "field": "motion", "op": "==", "value": True},
+            [{"device_id": "dimmer", "command": "set", "value": 30}],
+        )
+    ]
+    client = make_client(tmp_path, rules)
+
+    monkeypatch.setattr("app.storage.random.random", lambda: 0.0)
+    payload = client.post("/api/simulate").json()
+    result = payload["rules"][0]
+    assert result["matched"] is True
+    assert result["results"][0]["ok"] is True
+    assert client.get("/api/devices/dimmer").json()["state"] == {
+        "on": True,
+        "brightness": 30,
+    }
+
+    monkeypatch.setattr("app.storage.random.random", lambda: 0.9)
+    payload = client.post("/api/simulate").json()
+    assert payload["rules"][0]["matched"] is False
+    assert payload["rules"][0]["message"] == "Условие не выполнено"
+
+
+def test_run_rules_manually(tmp_path: Path) -> None:
+    rules = [
+        make_rule(
+            "lamp_on",
+            {"device_id": "temp", "op": "<", "value": 100},
+            [{"device_id": "lamp", "command": "on"}],
+        ),
+        make_rule(
+            "never",
+            {"device_id": "temp", "op": ">", "value": 100},
+            [{"device_id": "lamp", "command": "off"}],
+        ),
+    ]
+    client = make_client(tmp_path, rules)
+
+    response = client.post("/api/rules/lamp_on/run")
+    assert response.status_code == 200
+    assert response.json()["matched"] is True
+    assert response.json()["results"][0]["ok"] is True
+    assert client.get("/api/devices/lamp").json()["state"]["on"] is True
+
+    response = client.post("/api/rules/never/run")
+    assert response.status_code == 200
+    assert response.json()["matched"] is False
+    assert response.json()["message"] == "Условие не выполнено"
+
+    response = client.post("/api/rules/run")
+    assert response.status_code == 200
+    results = {item["rule_id"]: item for item in response.json()}
+    assert results["lamp_on"]["matched"] is True
+    assert results["never"]["matched"] is False
+
+    listed = {item["id"]: item for item in client.get("/api/rules").json()}
+    assert listed["lamp_on"]["triggers"] == 2
+    assert listed["never"]["triggers"] == 0
+
+    events = client.get("/api/events").json()
+    assert any(event["type"] == "rule" for event in events)
+
+    missing = client.post("/api/rules/nope/run")
+    assert missing.status_code == 404
+    assert "Правило не найдено" in missing.json()["detail"]
+
+
+def test_rule_disabled_and_missing_devices(tmp_path: Path) -> None:
+    rules = [
+        make_rule(
+            "disabled",
+            {"device_id": "temp", "op": "<", "value": 100},
+            [{"device_id": "lamp", "command": "on"}],
+            enabled=False,
+        ),
+        make_rule(
+            "missing_condition",
+            {"device_id": "nope", "op": "<", "value": 100},
+            [{"device_id": "lamp", "command": "on"}],
+        ),
+        make_rule(
+            "missing_action",
+            {"device_id": "temp", "op": "<", "value": 100},
+            [
+                {"device_id": "nope", "command": "on"},
+                {"device_id": "temp", "command": "on"},
+            ],
+        ),
+        make_rule(
+            "bad_field",
+            {"device_id": "temp", "field": "on", "op": "==", "value": True},
+            [{"device_id": "lamp", "command": "on"}],
+        ),
+    ]
+    client = make_client(tmp_path, rules)
+
+    results = {item["rule_id"]: item for item in client.post("/api/rules/run").json()}
+
+    assert results["disabled"]["matched"] is False
+    assert results["disabled"]["message"] == "Правило выключено"
+    assert results["missing_condition"]["matched"] is False
+    assert results["missing_condition"]["message"] == "Устройство условия не найдено"
+    assert results["bad_field"]["matched"] is False
+    assert "Ошибка условия" in results["bad_field"]["message"]
+    assert "нет поля" in results["bad_field"]["message"]
+
+    action_results = results["missing_action"]
+    assert action_results["matched"] is True
+    assert action_results["results"][0] == {
+        "device_id": "nope",
+        "ok": False,
+        "message": "Устройство не найдено",
+    }
+    assert action_results["results"][1]["ok"] is False
+    assert "Датчик только показывает" in action_results["results"][1]["message"]
+    assert "0 из 2" in action_results["message"]
+
+    listed = {item["id"]: item for item in client.get("/api/rules").json()}
+    assert listed["disabled"]["triggers"] == 0
+    assert listed["missing_condition"]["triggers"] == 0
+    assert listed["missing_action"]["triggers"] == 1
+    assert client.get("/api/devices/lamp").json()["state"]["on"] is False
+
+    events = client.get("/api/events").json()
+    assert sum(1 for event in events if event["type"] == "rule") == 1
+
+
+def test_rule_state_persists_but_stats_reset(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    rules = [
+        make_rule(
+            "lamp_on",
+            {"device_id": "temp", "op": "<", "value": 100},
+            [{"device_id": "lamp", "command": "on"}],
+        )
+    ]
+    write_data(data_dir, rules)
+
+    first_client = TestClient(create_app(data_dir))
+    assert first_client.post("/api/simulate").status_code == 200
+
+    second_client = TestClient(create_app(data_dir))
+    assert second_client.get("/api/devices/lamp").json()["state"]["on"] is True
+    rules_after = second_client.get("/api/rules").json()
+    assert rules_after[0]["triggers"] == 0
+    assert rules_after[0]["last_triggered"] is None
+
+
+def test_invalid_rules_rejected(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    write_data(
+        data_dir,
+        [
+            make_rule(
+                "bad_op",
+                {"device_id": "temp", "op": "~=", "value": 20},
+                [{"device_id": "lamp", "command": "on"}],
+            )
+        ],
+    )
+    with pytest.raises(ValueError, match="операция условия"):
+        create_app(data_dir)
+
+    duplicate_dir = tmp_path / "dup"
+    write_data(
+        duplicate_dir,
+        [
+            make_rule(
+                "same",
+                {"device_id": "temp", "op": "<", "value": 30},
+                [{"device_id": "lamp", "command": "on"}],
+            ),
+            make_rule(
+                "same",
+                {"device_id": "temp", "op": ">", "value": 20},
+                [{"device_id": "lamp", "command": "off"}],
+            ),
+        ],
+    )
+    with pytest.raises(ValueError, match="описано дважды"):
+        create_app(duplicate_dir)
+
+    empty_actions_dir = tmp_path / "no_actions"
+    write_data(
+        empty_actions_dir,
+        [make_rule("no_actions", {"device_id": "temp", "op": "<", "value": 30}, [])],
+    )
+    with pytest.raises(ValueError, match="непустой список actions"):
+        create_app(empty_actions_dir)
+
+
+def test_index_has_rules_controls(client: TestClient) -> None:
+    html = client.get("/").text
+    assert 'id="rules"' in html
+    assert 'id="runRules"' in html
+    assert "Правила" in html

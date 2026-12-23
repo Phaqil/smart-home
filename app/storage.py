@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .devices import DEVICE_TEMPLATES, apply_command, list_device_templates
+from .rules import evaluate_condition, validate_rules
 
 ACTUATOR_TYPES = ("switch", "dimmer")
 SENSOR_TYPES = ("sensor", "motion")
@@ -27,6 +28,7 @@ class Storage:
         self.data_dir = Path(data_dir)
         self.devices_path = self.data_dir / "devices.json"
         self.scenarios_path = self.data_dir / "scenarios.json"
+        self.rules_path = self.data_dir / "rules.json"
         self.state_path = self.data_dir / "state.json"
 
         self._lock = threading.RLock()
@@ -34,6 +36,9 @@ class Storage:
 
         self.devices = self._read_json(self.devices_path)["devices"]
         self.scenarios = self._read_json(self.scenarios_path)["scenarios"]
+        self.rules = self._read_json(self.rules_path).get("rules", [])
+        validate_rules(self.rules)
+        self._rule_stats: dict[str, dict[str, Any]] = {}
         self._load_state()
 
     def _read_json(self, path: Path) -> dict[str, Any]:
@@ -311,6 +316,117 @@ class Storage:
                 "results": results,
             }
 
+    def list_rules(self) -> list[dict[str, Any]]:
+        with self._lock:
+            result: list[dict[str, Any]] = []
+            for rule in self.rules:
+                item = copy.deepcopy(rule)
+                item.setdefault("description", "")
+                item.setdefault("enabled", True)
+                stats = self._rule_stats.get(
+                    rule["id"],
+                    {"triggers": 0, "last_triggered": None},
+                )
+                item["triggers"] = stats["triggers"]
+                item["last_triggered"] = stats["last_triggered"]
+                result.append(item)
+            return result
+
+    def run_rule(self, rule_id: str) -> dict[str, Any]:
+        with self._lock:
+            rule = self._find_rule(rule_id)
+            if rule is None:
+                raise KeyError(rule_id)
+            return self._run_rule(rule)
+
+    def evaluate_rules(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [self._run_rule(rule) for rule in self.rules]
+
+    def _run_rule(self, rule: dict[str, Any]) -> dict[str, Any]:
+        rule_id = rule["id"]
+        name = rule["name"]
+        matched = False
+        results: list[dict[str, Any]] = []
+
+        if not rule.get("enabled", True):
+            message = "Правило выключено"
+        else:
+            condition = rule["when"]
+            condition_device = self._find_device(condition["device_id"])
+            if condition_device is None:
+                message = "Устройство условия не найдено"
+            else:
+                try:
+                    matched = evaluate_condition(condition_device, condition)
+                except ValueError as error:
+                    message = f"Ошибка условия: {error}"
+                else:
+                    if not matched:
+                        message = "Условие не выполнено"
+                    else:
+                        for action in rule["actions"]:
+                            device = self._find_device(action["device_id"])
+                            if device is None:
+                                results.append(
+                                    {
+                                        "device_id": action["device_id"],
+                                        "ok": False,
+                                        "message": "Устройство не найдено",
+                                    }
+                                )
+                                continue
+
+                            try:
+                                action_message = apply_command(
+                                    device,
+                                    action["command"],
+                                    action.get("value"),
+                                )
+                                results.append(
+                                    {
+                                        "device_id": device["id"],
+                                        "device_name": device["name"],
+                                        "ok": True,
+                                        "message": action_message,
+                                    }
+                                )
+                            except ValueError as error:
+                                results.append(
+                                    {
+                                        "device_id": device["id"],
+                                        "device_name": device["name"],
+                                        "ok": False,
+                                        "message": str(error),
+                                    }
+                                )
+
+                        ok_count = sum(1 for item in results if item["ok"])
+                        message = (
+                            f"Правило «{name}» сработало: "
+                            f"выполнено {ok_count} из {len(results)}"
+                        )
+                        stats = self._rule_stats.setdefault(
+                            rule_id,
+                            {"triggers": 0, "last_triggered": None},
+                        )
+                        stats["triggers"] += 1
+                        stats["last_triggered"] = (
+                            datetime.now()
+                            .astimezone()
+                            .isoformat(timespec="seconds")
+                        )
+                        self._save_state()
+                        self._add_event("rule", message)
+
+        return {
+            "rule_id": rule_id,
+            "rule_name": name,
+            "matched": matched,
+            "results": results,
+            "message": message,
+        }
+
     def simulate_sensors(self) -> list[dict[str, Any]]:
         with self._lock:
             updated: list[dict[str, Any]] = []
@@ -367,4 +483,10 @@ class Storage:
         for scenario in self.scenarios:
             if scenario["id"] == scenario_id:
                 return scenario
+        return None
+
+    def _find_rule(self, rule_id: str) -> dict[str, Any] | None:
+        for rule in self.rules:
+            if rule["id"] == rule_id:
+                return rule
         return None

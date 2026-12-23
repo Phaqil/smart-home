@@ -92,9 +92,42 @@ class ScenarioResult(BaseModel):
     results: list[dict[str, Any]]
 
 
+class RuleCondition(BaseModel):
+    device_id: str
+    op: str
+    value: Any
+    field: str = "value"
+
+
+class RuleAction(BaseModel):
+    device_id: str
+    command: str
+    value: Any | None = None
+
+
+class Rule(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    enabled: bool = True
+    when: RuleCondition
+    actions: list[RuleAction] = Field(default_factory=list)
+    triggers: int = 0
+    last_triggered: str | None = None
+
+
+class RuleRunResult(BaseModel):
+    rule_id: str
+    rule_name: str
+    matched: bool
+    results: list[dict[str, Any]] = Field(default_factory=list)
+    message: str
+
+
 class SimulateResult(BaseModel):
     message: str
     devices: list[Device]
+    rules: list[RuleRunResult] = Field(default_factory=list)
 
 
 class Event(BaseModel):
