@@ -14,6 +14,7 @@ from .rules import evaluate_condition, validate_rules
 ACTUATOR_TYPES = ("switch", "dimmer")
 SENSOR_TYPES = ("sensor", "motion")
 ROOM_COMMANDS = ("on", "off", "toggle", "set")
+HISTORY_LIMIT = 500
 
 
 class Storage:
@@ -39,7 +40,11 @@ class Storage:
         self.rules = self._read_json(self.rules_path).get("rules", [])
         validate_rules(self.rules)
         self._rule_stats: dict[str, dict[str, Any]] = {}
+        self._history: dict[str, list[dict[str, Any]]] = {}
         self._load_state()
+        for device in self.devices:
+            if device["type"] in SENSOR_TYPES:
+                self._record_history(device)
 
     def _read_json(self, path: Path) -> dict[str, Any]:
         if not path.exists():
@@ -115,6 +120,8 @@ class Storage:
             self._save_devices()
             self._save_state()
             self._add_event("device", f"Добавлено устройство «{name}» ({device_id})")
+            if device["type"] in SENSOR_TYPES:
+                self._record_history(device)
             return copy.deepcopy(device)
 
     def delete_device(self, device_id: str) -> dict[str, Any]:
@@ -125,6 +132,7 @@ class Storage:
 
             deleted = copy.deepcopy(device)
             self.devices.remove(device)
+            self._history.pop(device_id, None)
             self._save_devices()
             self._save_state()
             self._add_event(
@@ -146,6 +154,26 @@ class Storage:
                 if device["type"] in SENSOR_TYPES
             ]
             return copy.deepcopy(sensors)
+
+    def get_sensor_history(self, device_id: str, limit: int = 50) -> dict[str, Any]:
+        with self._lock:
+            device = self._find_device(device_id)
+            if device is None:
+                raise KeyError(device_id)
+            if device["type"] not in SENSOR_TYPES:
+                raise ValueError("История показаний есть только у датчиков")
+
+            capabilities = device.get("capabilities") or []
+            metric = capabilities[0] if capabilities else "value"
+            points = self._history.get(device_id, [])
+            return {
+                "device_id": device["id"],
+                "name": device["name"],
+                "room": device["room"],
+                "metric": metric,
+                "unit": device.get("state", {}).get("unit", ""),
+                "points": copy.deepcopy(points[-limit:]),
+            }
 
     def list_rooms(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -434,11 +462,13 @@ class Storage:
             for device in self.devices:
                 if device["type"] == "sensor":
                     self._simulate_sensor(device)
+                    self._record_history(device)
                     updated.append(device)
                 elif device["type"] == "motion":
                     motion = random.random() < 0.2
                     device["state"]["motion"] = motion
                     device["state"]["value"] = motion
+                    self._record_history(device)
                     updated.append(device)
 
             self._save_state()
@@ -465,6 +495,25 @@ class Storage:
             value = value + random.uniform(-1.0, 1.0)
 
         state["value"] = round(value, 1)
+
+    def _record_history(self, device: dict[str, Any]) -> None:
+        state = device.get("state", {})
+        if device["type"] == "motion":
+            value = 1.0 if state.get("motion") else 0.0
+        else:
+            try:
+                value = float(state.get("value", 0))
+            except (TypeError, ValueError):
+                value = 0.0
+
+        points = self._history.setdefault(device["id"], [])
+        points.append(
+            {
+                "time": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "value": value,
+            }
+        )
+        del points[:-HISTORY_LIMIT]
 
     def _next_device_id(self, base: str) -> str:
         existing = {device["id"] for device in self.devices}

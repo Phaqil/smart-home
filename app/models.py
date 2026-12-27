@@ -130,6 +130,20 @@ class SimulateResult(BaseModel):
     rules: list[RuleRunResult] = Field(default_factory=list)
 
 
+class HistoryPoint(BaseModel):
+    time: str
+    value: float
+
+
+class SensorHistory(BaseModel):
+    device_id: str
+    name: str
+    room: str
+    metric: str
+    unit: str = ""
+    points: list[HistoryPoint] = Field(default_factory=list)
+
+
 class Event(BaseModel):
     time: str
     type: str

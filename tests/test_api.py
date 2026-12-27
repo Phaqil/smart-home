@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -795,3 +796,125 @@ def test_index_has_rules_controls(client: TestClient) -> None:
     assert 'id="rules"' in html
     assert 'id="runRules"' in html
     assert "Правила" in html
+
+
+def test_sensor_history_initial_and_after_simulate(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = client.get("/api/sensors/temp/history")
+    assert response.status_code == 200
+    history = response.json()
+    assert history["device_id"] == "temp"
+    assert history["name"] == "Температура"
+    assert history["room"] == "Тест"
+    assert history["metric"] == "temperature"
+    assert history["unit"] == "°C"
+    assert len(history["points"]) == 1
+    assert history["points"][0]["value"] == 22.0
+    datetime.fromisoformat(history["points"][0]["time"])
+
+    monkeypatch.setattr("app.storage.random.uniform", lambda low, high: 0.5)
+    monkeypatch.setattr("app.storage.random.random", lambda: 0.9)
+    assert client.post("/api/simulate").status_code == 200
+
+    history = client.get("/api/sensors/temp/history").json()
+    assert [point["value"] for point in history["points"]] == [22.0, 22.5]
+    times = [datetime.fromisoformat(point["time"]) for point in history["points"]]
+    assert times[0] <= times[1]
+    assert history["points"][-1]["value"] == client.get(
+        "/api/devices/temp"
+    ).json()["state"]["value"]
+
+
+def test_motion_sensor_history(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    history = client.get("/api/sensors/motion/history").json()
+    assert history["metric"] == "motion"
+    assert history["unit"] == ""
+    assert [point["value"] for point in history["points"]] == [0.0]
+
+    monkeypatch.setattr("app.storage.random.random", lambda: 0.0)
+    assert client.post("/api/simulate").status_code == 200
+
+    history = client.get("/api/sensors/motion/history").json()
+    assert [point["value"] for point in history["points"]] == [0.0, 1.0]
+
+
+def test_sensor_history_limit_and_errors(client: TestClient) -> None:
+    for _ in range(5):
+        assert client.post("/api/simulate").status_code == 200
+
+    full = client.get("/api/sensors/temp/history").json()
+    assert len(full["points"]) == 6
+
+    limited = client.get("/api/sensors/temp/history?limit=3").json()
+    assert limited["points"] == full["points"][-3:]
+
+    assert client.get("/api/sensors/temp/history?limit=0").status_code == 422
+    assert client.get("/api/sensors/temp/history?limit=501").status_code == 422
+
+    missing = client.get("/api/sensors/nope/history")
+    assert missing.status_code == 404
+    assert "Устройство не найдено" in missing.json()["detail"]
+
+    lamp = client.get("/api/sensors/lamp/history")
+    assert lamp.status_code == 400
+    assert "только у датчиков" in lamp.json()["detail"]
+
+
+def test_sensor_history_for_new_and_recreated_sensor(client: TestClient) -> None:
+    created = create_device(
+        client,
+        "temperature_sensor",
+        "Температура в гараже",
+        "Гараж",
+    )
+    device_id = created["id"]
+    assert device_id == "temperature_sensor_1"
+
+    history = client.get(f"/api/sensors/{device_id}/history").json()
+    assert [point["value"] for point in history["points"]] == [22.0]
+
+    assert client.post("/api/simulate").status_code == 200
+    history = client.get(f"/api/sensors/{device_id}/history").json()
+    assert len(history["points"]) == 2
+
+    assert client.delete(f"/api/devices/{device_id}").status_code == 200
+    assert client.get(f"/api/sensors/{device_id}/history").status_code == 404
+
+    recreated = create_device(
+        client,
+        "temperature_sensor",
+        "Температура в гараже",
+        "Гараж",
+    )
+    assert recreated["id"] == device_id
+    history = client.get(f"/api/sensors/{device_id}/history").json()
+    assert [point["value"] for point in history["points"]] == [22.0]
+
+
+def test_sensor_history_is_in_memory(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    write_data(data_dir)
+
+    first_client = TestClient(create_app(data_dir))
+    assert first_client.post("/api/simulate").status_code == 200
+    first_history = first_client.get("/api/sensors/temp/history").json()
+    assert len(first_history["points"]) == 2
+
+    second_client = TestClient(create_app(data_dir))
+    second_history = second_client.get("/api/sensors/temp/history").json()
+    assert len(second_history["points"]) == 1
+    assert second_history["points"][0]["value"] == first_client.get(
+        "/api/devices/temp"
+    ).json()["state"]["value"]
+
+
+def test_index_has_sensor_history_controls(client: TestClient) -> None:
+    response = client.get("/static/app.js")
+    assert response.status_code == 200
+    assert "/history?limit=" in response.text
+    assert "historyChart" in response.text

@@ -133,6 +133,201 @@ function deviceCard(device) {
   return card;
 }
 
+const openHistory = new Set();
+
+const HISTORY_METRIC_TITLES = {
+  temperature: "температура",
+  humidity: "влажность",
+  light: "освещённость",
+  motion: "движение",
+};
+
+function formatNumber(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) {
+    return "—";
+  }
+  return Number.isInteger(number)
+    ? String(number)
+    : number.toFixed(1).replace(".", ",");
+}
+
+function formatHistoryValue(metric, value, unit) {
+  if (metric === "motion") {
+    return Number(value) >= 0.5 ? "есть" : "нет";
+  }
+  const text = formatNumber(value);
+  return unit ? `${text} ${unit}` : text;
+}
+
+function formatHistoryTime(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return date.toLocaleTimeString("ru-RU", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+function svgElement(tag, attributes = {}) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    element.setAttribute(name, String(value));
+  }
+  return element;
+}
+
+function historyChart(history) {
+  const width = 240;
+  const height = 96;
+  const padX = 10;
+  const padY = 12;
+  const points = history.points || [];
+  const svg = svgElement("svg", {
+    class: "history-chart",
+    viewBox: `0 0 ${width} ${height}`,
+    role: "img",
+    "aria-label": `График: ${history.metric}`,
+  });
+
+  for (const y of [padY, height / 2, height - padY]) {
+    svg.append(
+      svgElement("line", {
+        class: "history-grid",
+        x1: padX,
+        y1: y,
+        x2: width - padX,
+        y2: y,
+      })
+    );
+  }
+
+  if (points.length === 0) {
+    return svg;
+  }
+
+  const values = points.map((point) => Number(point.value));
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (min === max) {
+    const spread = Math.max(Math.abs(min) * 0.1, 1);
+    min -= spread;
+    max += spread;
+  }
+
+  const innerWidth = width - padX * 2;
+  const innerHeight = height - padY * 2;
+  const coords = points.map((point, index) => {
+    const x = points.length === 1
+      ? width / 2
+      : padX + (index * innerWidth) / (points.length - 1);
+    const y = padY + ((max - Number(point.value)) * innerHeight) / (max - min);
+    return { x, y };
+  });
+
+  svg.append(
+    svgElement("polyline", {
+      class: "history-line",
+      points: coords
+        .map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`)
+        .join(" "),
+    })
+  );
+
+  if (coords.length <= 30) {
+    for (const { x, y } of coords) {
+      svg.append(
+        svgElement("circle", {
+          class: "history-dot",
+          cx: x.toFixed(1),
+          cy: y.toFixed(1),
+          r: 2.6,
+        })
+      );
+    }
+  }
+
+  return svg;
+}
+
+function renderHistory(box, history) {
+  const points = history.points || [];
+  const title = document.createElement("p");
+  title.className = "history-title";
+  title.textContent =
+    `История: ${HISTORY_METRIC_TITLES[history.metric] || history.metric}`;
+  box.replaceChildren(title);
+
+  if (points.length === 0) {
+    box.append(emptyNotice("Пока нет измерений — нажмите «Обновить показания»"));
+    return;
+  }
+
+  box.append(historyChart(history));
+
+  const values = points.map((point) => Number(point.value));
+  const unit = history.unit || "";
+  const stats = document.createElement("p");
+  stats.className = "history-stats";
+  stats.textContent =
+    `Точек: ${points.length} · ` +
+    `мин: ${formatHistoryValue(history.metric, Math.min(...values), unit)} · ` +
+    `макс: ${formatHistoryValue(history.metric, Math.max(...values), unit)} · ` +
+    `последнее: ${formatHistoryValue(history.metric, values[values.length - 1], unit)}`;
+  box.append(stats);
+
+  const list = document.createElement("ol");
+  list.className = "history-points";
+  for (const point of points.slice(-5).reverse()) {
+    const item = document.createElement("li");
+    const time = document.createElement("time");
+    time.textContent = formatHistoryTime(point.time);
+    const value = document.createElement("span");
+    value.textContent = formatHistoryValue(
+      history.metric,
+      point.value,
+      unit
+    );
+    item.append(time, value);
+    list.append(item);
+  }
+  box.append(list);
+}
+
+async function loadHistory(device, box, button) {
+  button.disabled = true;
+  try {
+    const history = await api(
+      `/api/sensors/${encodeURIComponent(device.id)}/history?limit=30`
+    );
+    renderHistory(box, history);
+    box.hidden = false;
+    button.textContent = "Скрыть историю";
+  } catch (error) {
+    openHistory.delete(device.id);
+    box.hidden = true;
+    button.textContent = "История";
+    setStatus(error.message, false);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function toggleHistory(device, box, button) {
+  if (openHistory.has(device.id)) {
+    openHistory.delete(device.id);
+    box.hidden = true;
+    button.textContent = "История";
+    return;
+  }
+
+  openHistory.add(device.id);
+  loadHistory(device, box, button);
+}
+
 function sensorCard(device) {
   const card = document.createElement("article");
   card.className = "card sensor";
@@ -159,8 +354,25 @@ function sensorCard(device) {
 
   const row = document.createElement("div");
   row.className = "buttons";
-  row.append(deleteButton(device));
-  card.append(row);
+
+  const historyButton = document.createElement("button");
+  historyButton.className = "btn small ghost";
+  historyButton.type = "button";
+  historyButton.textContent = "История";
+  historyButton.onclick = () => toggleHistory(device, historyBox, historyButton);
+
+  const historyBox = document.createElement("div");
+  historyBox.className = "history";
+  historyBox.hidden = true;
+
+  row.append(historyButton, deleteButton(device));
+  card.append(row, historyBox);
+
+  if (openHistory.has(device.id)) {
+    historyBox.hidden = false;
+    historyButton.textContent = "Скрыть историю";
+    loadHistory(device, historyBox, historyButton);
+  }
 
   return card;
 }
@@ -174,6 +386,7 @@ async function deleteDevice(device) {
     await api(`/api/devices/${encodeURIComponent(device.id)}`, {
       method: "DELETE",
     });
+    openHistory.delete(device.id);
     setStatus("Устройство удалено");
     await loadAll();
   } catch (error) {
@@ -444,6 +657,17 @@ async function loadDevices() {
   devicesById = Object.fromEntries(
     devices.map((device) => [device.id, device])
   );
+
+  const sensorIds = new Set(
+    devices
+      .filter((device) => ["sensor", "motion"].includes(device.type))
+      .map((device) => device.id)
+  );
+  for (const deviceId of [...openHistory]) {
+    if (!sensorIds.has(deviceId)) {
+      openHistory.delete(deviceId);
+    }
+  }
 
   if (selectedRoom !== null && !rooms.some((room) => room.name === selectedRoom)) {
     selectedRoom = null;

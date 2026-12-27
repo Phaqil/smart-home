@@ -21,6 +21,7 @@ from .models import (
     RuleRunResult,
     Scenario,
     ScenarioResult,
+    SensorHistory,
     SimulateResult,
 )
 from .storage import Storage
@@ -108,6 +109,18 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     @app.get("/api/sensors", response_model=list[Device])
     def list_sensors() -> list[dict]:
         return storage.list_sensors()
+
+    @app.get("/api/sensors/{device_id}/history", response_model=SensorHistory)
+    def get_sensor_history(
+        device_id: str,
+        limit: int = Query(default=50, ge=1, le=500),
+    ) -> dict:
+        try:
+            return storage.get_sensor_history(device_id, limit)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Устройство не найдено")
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error))
 
     @app.get("/api/rules", response_model=list[Rule])
     def list_rules() -> list[dict]:

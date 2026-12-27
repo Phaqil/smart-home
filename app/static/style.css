@@ -320,6 +320,77 @@ h2 {
   accent-color: var(--accent);
 }
 
+.history {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.history[hidden] {
+  display: none;
+}
+
+.history-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.history-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.history-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.history-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.history-dot {
+  fill: var(--accent);
+}
+
+.history-stats {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.history-points {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 12px;
+}
+
+.history-points li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.history-points li:last-child {
+  border-bottom: 0;
+}
+
+.history-points time {
+  color: var(--muted);
+}
+
 .scenarios {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
