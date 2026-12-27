@@ -157,6 +157,42 @@ def test_dimmer_rejects_bad_brightness(client: TestClient) -> None:
     assert response.status_code == 400
 
 
+def post_raw_set(client: TestClient, path: str, raw_value: str):
+    """Отправляет set с сырым JSON-значением (Infinity и NaN json= не пропускает)."""
+    return client.post(
+        path,
+        content=f'{{"command": "set", "value": {raw_value}}}',
+        headers={"Content-Type": "application/json"},
+    )
+
+
+def test_dimmer_rejects_non_numeric_and_out_of_range(client: TestClient) -> None:
+    bad_values = [True, False, "50", None, [50], -0.5, 100.5]
+    for value in bad_values:
+        response = client.post(
+            "/api/devices/dimmer/commands",
+            json={"command": "set", "value": value},
+        )
+        assert response.status_code == 400, value
+
+    for raw_value in ("Infinity", "-Infinity", "NaN"):
+        response = post_raw_set(client, "/api/devices/dimmer/commands", raw_value)
+        assert response.status_code == 400, raw_value
+
+    assert client.get("/api/devices/dimmer").json()["state"] == {
+        "on": False,
+        "brightness": 50,
+    }
+
+    # Дробное число внутри диапазона по-прежнему усекается до целого.
+    response = client.post(
+        "/api/devices/dimmer/commands",
+        json={"command": "set", "value": 40.9},
+    )
+    assert response.status_code == 200
+    assert response.json()["device"]["state"] == {"on": True, "brightness": 40}
+
+
 def test_unknown_device(client: TestClient) -> None:
     response = client.post("/api/devices/nope/commands", json={"command": "on"})
     assert response.status_code == 404
@@ -454,6 +490,39 @@ def test_room_command_set_brightness(client: TestClient) -> None:
         json={"command": "set"},
     )
     assert not_a_number.status_code == 400
+
+
+def test_room_command_set_rejects_bad_brightness(client: TestClient) -> None:
+    bad_values = [True, "40", None, -0.5, 100.5]
+    for value in bad_values:
+        response = client.post(
+            "/api/rooms/Тест/commands",
+            json={"command": "set", "value": value},
+        )
+        assert response.status_code == 400, value
+
+    for raw_value in ("Infinity", "-Infinity", "NaN"):
+        response = post_raw_set(client, "/api/rooms/Тест/commands", raw_value)
+        assert response.status_code == 400, raw_value
+
+    assert client.get("/api/devices/dimmer").json()["state"] == {
+        "on": False,
+        "brightness": 50,
+    }
+    assert client.get("/api/devices/lamp").json()["state"] == {"on": False}
+
+    response = client.post(
+        "/api/rooms/Тест/commands",
+        json={"command": "set", "value": 40.9},
+    )
+    assert response.status_code == 200
+    results = {item["device_id"]: item for item in response.json()["results"]}
+    assert results["dimmer"]["ok"] is True
+    assert results["lamp"]["ok"] is False
+    assert client.get("/api/devices/dimmer").json()["state"] == {
+        "on": True,
+        "brightness": 40,
+    }
 
 
 def test_room_command_errors(client: TestClient) -> None:

@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .devices import DEVICE_TEMPLATES, apply_command, list_device_templates
+from .devices import DEVICE_TEMPLATES, apply_command, is_number, list_device_templates
 from .rules import evaluate_condition, validate_rules
 
 ACTUATOR_TYPES = ("switch", "dimmer")
@@ -226,9 +226,9 @@ class Storage:
                     "Для комнаты доступны команды: on, off, toggle, set"
                 )
             if command == "set":
-                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                if not is_number(value):
                     raise ValueError("Для команды set нужно число от 0 до 100")
-                if not 0 <= int(value) <= 100:
+                if not 0 <= value <= 100:
                     raise ValueError("Яркость должна быть от 0 до 100")
 
             results: list[dict[str, Any]] = []

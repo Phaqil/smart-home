@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
 
 
@@ -64,6 +65,15 @@ def list_device_templates() -> list[dict[str, Any]]:
     ]
 
 
+def is_number(value: Any) -> bool:
+    """True для конечного числа, но не для bool, NaN и бесконечности."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    return isinstance(value, float) and math.isfinite(value)
+
+
 def apply_command(device: dict[str, Any], command: str, value: Any = None) -> str:
     """Меняет состояние устройства и возвращает короткое сообщение."""
     device_type = device["type"]
@@ -93,13 +103,12 @@ def apply_command(device: dict[str, Any], command: str, value: Any = None) -> st
             if state["on"] and state.get("brightness", 0) == 0:
                 state["brightness"] = 100
         elif command == "set":
-            if not isinstance(value, (int, float)):
+            if not is_number(value):
                 raise ValueError("Для команды set нужно число от 0 до 100")
-
-            brightness = int(value)
-            if not 0 <= brightness <= 100:
+            if not 0 <= value <= 100:
                 raise ValueError("Яркость должна быть от 0 до 100")
 
+            brightness = int(value)
             state["brightness"] = brightness
             state["on"] = brightness > 0
         else:

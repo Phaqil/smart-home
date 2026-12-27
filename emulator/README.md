@@ -4,7 +4,7 @@
 эмуляторе QEMU — без Raspberry Pi и без SD-карты на 3 ГБ. Всё, что нужно
 гостевой системе, лежит в одном `app-initramfs.cpio.gz`: ядро грузит его в
 память, внутри уже стоит Python 3.13 (aarch64), FastAPI, Uvicorn, pytest и
-сам проект. При загрузке гость сам прогоняет 41 тест и поднимает сервер.
+сам проект. При загрузке гость сам прогоняет 43 теста и поднимает сервер.
 
 ## Быстрый старт
 
@@ -62,7 +62,7 @@ start-smart-home.(bat|sh)
         └─ /init (guest-init.sh):
              1. монтирует /proc, /sys, /dev, /tmp;
              2. поднимает usb0 (модули cdc_ether/rndis_host из /opt/mods);
-             3. запускает pytest: 41 passed;
+             3. запускает pytest: 43 passed;
              4. стартует uvicorn app.main:app --host 0.0.0.0 --port 8000
                 и перезапускает его, если процесс упал.
 ```
@@ -93,7 +93,7 @@ fastapi 0.166.0 uvicorn 0.56.0
 iface=usb0
 === TESTS ===
 pytest_rc=0
-41 passed, 1 warning in 58.94s
+43 passed, 1 warning in 58.45s
 === SERVER ===
 Uvicorn running on http://0.0.0.0:8000
 === READY: http://127.0.0.1:8000/ ===
